@@ -105,6 +105,8 @@ def build_session_pdf(session: VivaSession, turns: Sequence[Turn]) -> bytes:
 
     pdf.para("Viva Voce Examination Report", size=18, bold=True, gap=3)
     pdf.label_value("Student", session.student.full_name if session.student else "Unknown")
+    if session.student and session.student.register_number:
+        pdf.label_value("Register number", session.student.register_number)
     pdf.label_value("Subject", f"{session.subject.code}: {session.subject.name}" if session.subject else "Unknown")
     pdf.label_value("Date", session.created_at.strftime("%d %b %Y, %H:%M") if session.created_at else "")
     pdf.label_value("Status", session.status.value)

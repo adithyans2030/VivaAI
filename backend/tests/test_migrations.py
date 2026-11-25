@@ -39,7 +39,7 @@ async def test_fresh_database_is_migrated_to_head(tmp_path: Path) -> None:
     await engine.dispose()
 
     tables, version = await _tables_and_version(url)
-    assert version == "0002"
+    assert version == "0003"
     assert BASELINE_TABLES | AUTH_STATE_TABLES <= tables
 
 
@@ -56,13 +56,13 @@ async def test_pre_migration_database_keeps_its_data(tmp_path: Path) -> None:
             )
         )
 
-    await upgrade_database(engine, url)  # stamps 0001, then applies 0002
+    await upgrade_database(engine, url)  # stamps 0001, then applies 0002 and 0003
 
     async with engine.connect() as conn:
         assert (await conn.execute(text("select email from users"))).scalar_one() == "kept@vivaiq.edu"
     await engine.dispose()
     tables, version = await _tables_and_version(url)
-    assert version == "0002" and AUTH_STATE_TABLES <= tables
+    assert version == "0003" and AUTH_STATE_TABLES <= tables
 
 
 async def test_database_already_holding_new_tables_is_stamped_at_head(tmp_path: Path) -> None:
@@ -72,4 +72,4 @@ async def test_database_already_holding_new_tables_is_stamped_at_head(tmp_path: 
         await conn.run_sync(Base.metadata.create_all)
     await upgrade_database(engine, url)  # must not try to re-create the auth tables
     await engine.dispose()
-    assert (await _tables_and_version(url))[1] == "0002"
+    assert (await _tables_and_version(url))[1] == "0003"

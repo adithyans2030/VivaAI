@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import ensure_session_access, get_current_user, require_role
 from app.core.database import get_db
 from app.models.audit import AuditLog, ScoreOverride
-from app.models.session import VivaSession
+from app.models.session import AuthenticityLikelihood, VivaSession
 from app.models.turn import Turn
 from app.models.user import User, UserRole
 from app.schemas.report import (
@@ -62,7 +62,7 @@ async def get_session_report(
             detail="Access denied to this viva report",
         )
 
-    return SessionReport(
+    report = SessionReport(
         session_id=session.id,
         subject_id=session.subject_id,
         subject_name=session.subject.name if session.subject else "Unknown",
@@ -77,6 +77,29 @@ async def get_session_report(
         turns=[TurnResponse.model_validate(t) for t in session.turns],
         analytics=session.final_report or {},
     )
+    if current_user.role == UserRole.STUDENT:
+        # Same rule as GET /sessions/{id}: the authenticity analysis and teacher notes are teacher-only.
+        report = report.model_copy(
+            update={
+                "authenticity_likelihood": AuthenticityLikelihood.UNKNOWN,
+                "authenticity_confidence": None,
+                "authenticity_reasons": [],
+                "teacher_notes": None,
+                "analytics": {},
+                "turns": [
+                    t.model_copy(
+                        update={
+                            "authenticity_likelihood": AuthenticityLikelihood.UNKNOWN,
+                            "authenticity_confidence": None,
+                            "authenticity_reasons": None,
+                            "word_timestamps": None,
+                        }
+                    )
+                    for t in report.turns
+                ],
+            }
+        )
+    return report
 
 
 @router.post("/sessions/{session_id}/notes")
@@ -217,8 +240,15 @@ async def export_session_csv(
 
     output = io.StringIO()
     writer = csv.writer(output)
+    student = session.student
+    student_cells = [
+        (student.register_number or "") if student else "",
+        student.full_name if student else "Unknown",
+    ]
     writer.writerow(
         [
+            "Register Number",
+            "Student",
             "Turn #",
             "Topic",
             "Question",
@@ -235,6 +265,7 @@ async def export_session_csv(
         reasons_str = "; ".join(turn.authenticity_reasons or [])
         writer.writerow(
             [
+                *student_cells,
                 turn.turn_number,
                 turn.topic,
                 turn.question_text,

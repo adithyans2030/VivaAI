@@ -4,7 +4,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user, require_role
@@ -20,10 +20,20 @@ from app.core.security import (
 )
 from app.models.user import User, UserRole
 from app.schemas.token import RefreshTokenRequest, Token
-from app.schemas.user import UserAdminCreate, UserRegister, UserResponse
+from app.schemas.user import PasswordChange, UserAdminCreate, UserRegister, UserResponse
 from app.services import auth_state
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+async def find_user_by_login(db: AsyncSession, identifier: str) -> Optional[User]:
+    """Resolve a login identifier: anything with '@' is an email, otherwise a register number."""
+    identifier = identifier.strip()
+    if "@" in identifier:
+        stmt = select(User).where(func.lower(User.email) == identifier.lower())
+    else:
+        stmt = select(User).where(User.register_number == identifier.upper())
+    return (await db.execute(stmt)).scalar_one_or_none()
 
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
@@ -33,6 +43,11 @@ async def register_user(
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> User:
     """Register a new student account. Public self-registration is strictly restricted to STUDENT role."""
+    if not settings.ALLOW_SELF_REGISTRATION:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Self-registration is disabled. Ask your teacher to add you to the class list.",
+        )
     client_ip = request.client.host if request.client else "unknown"
     if not await auth_state.allow_request(db, f"reg_{client_ip}", max_requests=10, window_seconds=60):
         raise HTTPException(
@@ -97,17 +112,16 @@ async def login_for_access_token(
     response: Response,
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> Token:
-    """OAuth2 compatible token login with rate limiting."""
+    """OAuth2 password login; `username` is an email or a register number. Rate limited."""
     client_ip = request.client.host if request.client else "unknown"
-    rate_key = f"login_{client_ip}_{form_data.username}"
+    rate_key = f"login_{client_ip}_{form_data.username.strip().lower()}"
     if not await auth_state.allow_request(db, rate_key, max_requests=10, window_seconds=60):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many failed login attempts. Please wait 1 minute before trying again.",
         )
 
-    stmt = select(User).where(User.email == form_data.username)
-    user = (await db.execute(stmt)).scalar_one_or_none()
+    user = await find_user_by_login(db, form_data.username)
 
     if not user or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
@@ -223,6 +237,26 @@ async def logout(
 @router.get("/me", response_model=UserResponse)
 async def read_users_me(current_user: Annotated[User, Depends(get_current_user)]) -> User:
     """Get the current authenticated user's profile."""
+    return current_user
+
+
+@router.post("/me/password", response_model=UserResponse)
+async def change_password(
+    payload: PasswordChange,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> User:
+    """Change the caller's password (required after signing in with a temporary password)."""
+    if not verify_password(payload.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+    if payload.new_password == payload.current_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Choose a password different from the current one"
+        )
+    current_user.hashed_password = get_password_hash(payload.new_password)
+    current_user.must_change_password = False
+    await db.flush()
+    await db.refresh(current_user)
     return current_user
 
 

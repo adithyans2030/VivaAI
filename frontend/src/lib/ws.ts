@@ -23,14 +23,6 @@ export interface WordTimestamp {
 
 export type AuthenticityLevel = "low" | "medium" | "high" | "unknown";
 
-export interface AdvisoryAuthenticity {
-  likelihood: AuthenticityLevel;
-  confidence: number | null;
-  reasons: string[] | null;
-  is_advisory: true;
-  disclaimer: string;
-}
-
 export interface QuestionPayload {
   turn_id: string;
   turn_number: number;
@@ -57,7 +49,7 @@ export interface FeedbackPayload {
     missing_points: string[];
     incorrect_claims: string[];
   };
-  authenticity: AdvisoryAuthenticity;
+  // The advisory authenticity analysis is teacher-only and never sent to students.
 }
 
 export interface SessionCompletePayload {
@@ -67,7 +59,6 @@ export interface SessionCompletePayload {
   status: string;
   total_score: number | null;
   turns_count: number;
-  authenticity: AdvisoryAuthenticity;
   turn_summaries: Array<{
     turn_number: number;
     question_text: string;
@@ -75,7 +66,6 @@ export interface SessionCompletePayload {
     student_transcript: string | null;
     score_0_10: number | null;
     feedback: string | null;
-    authenticity_likelihood: AuthenticityLevel;
   }>;
 }
 

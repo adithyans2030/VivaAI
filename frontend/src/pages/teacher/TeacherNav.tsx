@@ -1,38 +1,42 @@
 import { Link, useLocation } from "react-router";
-import { BarChart3, BookOpen, FolderOpen, Users } from "lucide-react";
+import { BarChart3, BookOpen, GraduationCap, Home, Mic } from "lucide-react";
 
 const items = [
-  { href: "/teacher", label: "Viva Sessions", hint: "Review answers & grades", icon: Users },
-  { href: "/teacher/materials", label: "Course Material", hint: "Upload notes per subject", icon: FolderOpen },
-  { href: "/teacher/subjects", label: "Subjects", hint: "Create & manage courses", icon: BookOpen },
-  { href: "/teacher/analytics", label: "Class Analytics", hint: "Averages & flags", icon: BarChart3 },
+  { href: "/teacher", label: "Overview", hint: "What needs attention", icon: Home },
+  { href: "/teacher/sessions", label: "Vivas", hint: "Review answers & grades", icon: Mic },
+  { href: "/teacher/students", label: "Students", hint: "Class lists & sign-in", icon: GraduationCap },
+  { href: "/teacher/subjects", label: "Subjects", hint: "Courses & their material", icon: BookOpen },
+  { href: "/teacher/analytics", label: "Analytics", hint: "Averages & flags", icon: BarChart3 },
 ];
 
-/** A session detail page belongs to "Viva Sessions". */
-const isActive = (pathname: string, href: string) =>
-  href === "/teacher" ? pathname === "/teacher" || pathname.startsWith("/teacher/sessions") : pathname.startsWith(href);
+/** Course material is managed per subject, so it belongs to "Subjects". */
+const isActive = (pathname: string, href: string) => {
+  if (href === "/teacher") return pathname === "/teacher";
+  if (href === "/teacher/subjects") return pathname.startsWith(href) || pathname.startsWith("/teacher/materials");
+  return pathname.startsWith(href);
+};
 
 export default function TeacherNav() {
   const { pathname } = useLocation();
   return (
     <nav aria-label="Teacher workspace">
-      {/* Phones/tablets: one scrollable row of tabs */}
-      <ul className="flex lg:hidden gap-1.5 overflow-x-auto pb-1 -mx-1 px-1">
+      {/* Phones/tablets: every section visible at once (no sideways scrolling to find one) */}
+      <ul className="grid grid-cols-5 lg:hidden gap-1.5">
         {items.map(({ href, label, icon: Icon }) => {
           const active = isActive(pathname, href);
           return (
-            <li key={href} className="shrink-0">
+            <li key={href} className="min-w-0">
               <Link
                 to={href}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-colors ${
+                className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 sm:px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold border transition-colors ${
                   active
                     ? "bg-[var(--accent-primary)] text-[var(--accent-contrast)] border-transparent"
                     : "bg-[var(--bg-card)] text-[var(--text-secondary)] border-[var(--border-default)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
-                {label}
+                <Icon className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+                <span className="truncate max-w-full">{label}</span>
               </Link>
             </li>
           );

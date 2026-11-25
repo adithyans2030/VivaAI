@@ -10,6 +10,34 @@ export interface User {
   full_name: string;
   role: "student" | "teacher" | "admin";
   is_active: boolean;
+  register_number?: string | null;
+  /** Signed in with a temporary password (import or reset); must choose their own first. */
+  must_change_password?: boolean;
+}
+
+export interface StudentRosterItem {
+  id: string;
+  register_number: string | null;
+  full_name: string;
+  email: string;
+  is_active: boolean;
+  awaiting_first_login: boolean;
+  viva_count: number;
+  completed_count: number;
+  average_score: number | null;
+  last_viva_at: string | null;
+}
+
+export interface ImportedStudent {
+  register_number: string;
+  full_name: string;
+  email: string;
+  temporary_password: string;
+}
+
+export interface StudentImportResult {
+  created: ImportedStudent[];
+  skipped: Array<{ row: number; register_number: string | null; reason: string }>;
 }
 
 export interface Subject {
@@ -78,6 +106,7 @@ export interface VivaSession {
   created_at: string;
   turns?: Turn[];
   student_name?: string;
+  student_register_number?: string | null;
   subject_name?: string;
   subject_code?: string;
 }
@@ -238,6 +267,32 @@ class ApiClient {
     const user = await this.request<User>("/auth/me");
     writeCachedUser(user);
     return user;
+  }
+
+  /** Choose a new password (required after signing in with a temporary one). */
+  async changePassword(currentPassword: string, newPassword: string): Promise<User> {
+    const user = await this.request<User>("/auth/me/password", {
+      method: "POST",
+      body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+    });
+    writeCachedUser(user);
+    return user;
+  }
+
+  // Students (teacher/admin)
+  async listStudents(q?: string): Promise<StudentRosterItem[]> {
+    const qs = q?.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";
+    return this.request<StudentRosterItem[]>(`/users/students${qs}`);
+  }
+
+  async importStudents(file: File): Promise<StudentImportResult> {
+    const formData = new FormData();
+    formData.append("file", file);
+    return this.request<StudentImportResult>("/users/students/import", { method: "POST", body: formData });
+  }
+
+  async resetStudentPassword(studentId: string): Promise<{ register_number: string | null; temporary_password: string }> {
+    return this.request(`/users/students/${studentId}/reset-password`, { method: "POST" });
   }
 
   // Subjects

@@ -18,6 +18,7 @@ from app.models.user import User
 from app.services.audio_conversion import transcode_to_wav
 from app.services.session_state import get_viva_orchestrator
 from app.services.stt import get_stt_provider
+from app.services.student_view import completion_summary_for_student
 from app.services.tts import get_tts_provider
 from app.ws.connection_manager import manager
 
@@ -252,7 +253,7 @@ async def viva_session_websocket(
 
                 # Execute AI Grader & Advisory Authenticity assessment
                 async with async_session_factory() as db:
-                    turn, grade_res, auth_report = await orchestrator.evaluate_turn_submission(
+                    turn, grade_res, _auth_report = await orchestrator.evaluate_turn_submission(
                         db=db,
                         session_id=session_id,
                         turn_id=turn_id,
@@ -274,13 +275,7 @@ async def viva_session_websocket(
                             "counts_toward_score": turn.question_type != "warmup",
                             "feedback": grade_res.feedback,
                             "rubric": grade_res.rubric.model_dump(),
-                            "authenticity": {
-                                "likelihood": auth_report.likelihood.value,
-                                "confidence": auth_report.confidence,
-                                "reasons": auth_report.reasons,
-                                "is_advisory": True,
-                                "disclaimer": auth_report.disclaimer,
-                            },
+                            # The advisory authenticity analysis is stored for teachers, never sent to students.
                         },
                     },
                 )
@@ -305,7 +300,9 @@ async def viva_session_websocket(
                             )
                             break
                         report = await orchestrator.finalize_session(db, sess)
-                        await manager.send_json(session_id, {"type": "session_complete", "payload": report})
+                        await manager.send_json(
+                            session_id, {"type": "session_complete", "payload": completion_summary_for_student(report)}
+                        )
                         break
                     else:
                         # A new question starts a new answer recording.

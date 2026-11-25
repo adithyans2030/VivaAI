@@ -1,11 +1,12 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "@/lib/api";
+import { homeFor } from "@/lib/teacher";
 import BrandLogo from "@/components/BrandLogo";
 import Button from "@/components/ui/Button";
 import Input from "@/components/ui/Input";
 import {
-  Mail,
+  IdCard,
   Lock,
   ArrowRight,
   ShieldCheck,
@@ -51,8 +52,8 @@ export default function LoginPage() {
     if (e) e.preventDefault();
     const creds = override ?? { email, password };
 
-    if (!creds.email || !creds.password) {
-      setError("Please provide your school email and password.");
+    if (!creds.email.trim() || !creds.password) {
+      setError("Enter your register number (or email) and password.");
       return;
     }
 
@@ -61,7 +62,7 @@ export default function LoginPage() {
       setError(null);
       await api.login(creds.email, creds.password);
       const user = await api.getMe();
-      navigate(user.role === "teacher" || user.role === "admin" ? "/teacher" : "/student");
+      navigate(user.must_change_password ? "/change-password" : homeFor(user.role));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Login failed. Check credentials.");
     } finally {
@@ -204,19 +205,23 @@ export default function LoginPage() {
               Sign in to VivaIQ
             </h2>
             <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Use your school account credentials to continue.
+              Students: use your register number. Faculty: use your university email.
             </p>
           </div>
 
           {/* Form */}
           <form onSubmit={handleLogin} className="space-y-4">
             <Input
-              label="Email address"
-              type="email"
+              label="Register number or email"
+              type="text"
+              name="username"
+              autoComplete="username"
+              autoCapitalize="none"
+              spellCheck={false}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@school.edu"
-              icon={<Mail className="w-4 h-4" />}
+              placeholder="e.g. 2347123"
+              icon={<IdCard className="w-4 h-4" />}
               required
             />
             <Input
@@ -224,6 +229,7 @@ export default function LoginPage() {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
               placeholder="Enter your password"
               icon={<Lock className="w-4 h-4" />}
               required
@@ -322,9 +328,9 @@ export default function LoginPage() {
           </div>
 
           <p className="text-center text-xs" style={{ color: "var(--text-muted)" }}>
-            Need access?{" "}
+            First time here?{" "}
             <span style={{ color: "var(--text-secondary)" }}>
-              Ask your school administrator.
+              Sign in with the temporary password from your teacher; you&rsquo;ll choose your own next.
             </span>
           </p>
         </div>

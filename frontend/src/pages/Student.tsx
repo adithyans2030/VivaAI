@@ -1,21 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { api, Subject, VivaSession, Turn } from "@/lib/api";
 import { QuestionPayload, VivaWebSocketClient } from "@/lib/ws";
 import { AudioStreamRecorder } from "@/lib/audio-recorder";
 import AudioOrb, { ExaminerState } from "@/components/AudioOrb";
 import MicCheckModal from "@/components/MicCheckModal";
+import StudentHome from "@/components/student/StudentHome";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
-import {
-  BookOpen,
-  Mic,
-  RotateCcw,
-  ArrowRight,
-  ShieldCheck,
-  ChevronRight,
-  AlertCircle,
-  RefreshCw,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, FileText, Mic, RotateCcw } from "lucide-react";
 
 // Minimal Web Speech API typings (not yet in lib.dom). Used only for live captions;
 // the authoritative transcript comes from server-side Whisper.
@@ -66,8 +59,9 @@ function EvaluationTimer({ since }: { since: number }) {
 }
 
 export default function StudentVivaPage() {
+  const navigate = useNavigate();
   // Catalog & Session state
-  const [subjects, setSubjects] = useState<Subject[]>([]);
+  const [subjects, setSubjects] = useState<Subject[] | null>(null); // null = still loading
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
   const [session, setSession] = useState<VivaSession | null>(null);
   const [isMicModalOpen, setIsMicModalOpen] = useState(false);
@@ -111,11 +105,7 @@ export default function StudentVivaPage() {
   const loadSubjects = useCallback(async () => {
     setFetchError(null);
     try {
-      const data = await api.listSubjects();
-      setSubjects(data);
-      if (data.length > 0) {
-        setSelectedSubject(data[0]);
-      }
+      setSubjects(await api.listSubjects());
     } catch (err) {
       setFetchError(errorMessage(err, "Unable to connect to VivaIQ server. Please ensure the backend is running."));
     }
@@ -325,9 +315,7 @@ export default function StudentVivaPage() {
             score_0_10: fb.score_0_10 ?? undefined,
             rubric_breakdown: fb.rubric,
             feedback: fb.feedback,
-            authenticity_likelihood: fb.authenticity.likelihood,
-            authenticity_confidence: fb.authenticity.confidence ?? undefined,
-            authenticity_reasons: fb.authenticity.reasons ?? [],
+            authenticity_likelihood: "unknown", // teacher-only; never sent to students
           };
           setTurns((prev) => [...prev, completedTurn]);
           setEvaluatingSince(null);
@@ -364,6 +352,26 @@ export default function StudentVivaPage() {
 
   const handleSubmitAnswer = () => void submitAnswer();
 
+  const handleStart = (subject: Subject) => {
+    setSelectedSubject(subject);
+    setIsMicModalOpen(true);
+  };
+
+  /** Leave the finished viva room and go back to the dashboard (which reloads the results). */
+  const backToDashboard = () => {
+    wsClientRef.current?.disconnect();
+    wsClientRef.current = null;
+    void stopListening();
+    questionRef.current = null;
+    updateTranscript("");
+    setSession(null);
+    setTurns([]);
+    setCurrentQuestion(null);
+    setCurrentTurnIndex(0);
+    setExaminerState("idle");
+    setLiveError(null);
+  };
+
   // Repeat question (at most 1 repeat per turn); the server replays it as an is_repeat question.
   const handleRepeatQuestion = async () => {
     const question = questionRef.current;
@@ -379,97 +387,13 @@ export default function StudentVivaPage() {
       {/* Subject Selection View                                        */}
       {/* ------------------------------------------------------------- */}
       {!session ? (
-        <div className="max-w-3xl mx-auto space-y-8 py-6">
-          <div className="text-center space-y-3">
-            <div className="flex items-center justify-center gap-2">
-              <span className="w-5 h-[1.5px] bg-[var(--text-secondary)]" />
-              <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-secondary)]">
-                Examination Room
-              </span>
-            </div>
-            <h1 className="font-editorial text-4xl sm:text-5xl font-normal tracking-tight">
-              Select Your Examination Subject
-            </h1>
-            <p className="text-sm text-[var(--text-secondary)] max-w-lg mx-auto leading-relaxed">
-              Examinations are strictly grounded in course textbooks, syllabus notes, and lecture materials uploaded by your professors.
-            </p>
-          </div>
-
-          {/* Connection Error Banner */}
-          {fetchError ? (
-            <div className="p-6 rounded-2xl bg-[var(--error-bg)] border border-[var(--error-border)] space-y-3 text-center">
-              <div className="flex items-center justify-center gap-2 text-[var(--error-text)] font-semibold text-sm">
-                <AlertCircle className="w-5 h-5" />
-                Connection Unavailable
-              </div>
-              <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">{fetchError}</p>
-              <Button size="sm" variant="outline" onClick={loadSubjects} className="mt-2">
-                <RefreshCw className="w-3.5 h-3.5 mr-1.5" />
-                Retry Connection
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {subjects.map((subj) => {
-                  const isSelected = selectedSubject?.id === subj.id;
-                  return (
-                    <div
-                      key={subj.id}
-                      onClick={() => setSelectedSubject(subj)}
-                      className={`p-5 rounded-2xl border transition-all cursor-pointer text-left space-y-2.5 ${
-                        isSelected
-                          ? "bg-[var(--bg-card)] border-[var(--border-focus)] shadow-sm ring-1 ring-[var(--border-focus)]"
-                          : "bg-[var(--bg-card)] border-[var(--border-default)] hover:border-[var(--border-focus)] hover:bg-[var(--bg-card-subtle)]"
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--accent-primary)] font-mono">
-                          {subj.code}
-                        </span>
-                        {isSelected && <span className="w-2 h-2 rounded-full bg-[var(--accent-primary)]" />}
-                      </div>
-
-                      <h3 className="font-editorial text-xl font-normal leading-snug">{subj.name}</h3>
-
-                      <p className="text-xs text-[var(--text-secondary)] line-clamp-2 leading-relaxed">
-                        {subj.description}
-                      </p>
-
-                      <div className="pt-2 flex items-center justify-between text-[11px] text-[var(--text-muted)] border-t border-[var(--border-default)]">
-                        <span>{subj.document_count || 1} course document(s)</span>
-                        <ChevronRight className="w-3.5 h-3.5 text-[var(--text-muted)]" />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {subjects.length > 0 && (
-                <div className="flex justify-center pt-4">
-                  <Button
-                    size="lg"
-                    onClick={() => setIsMicModalOpen(true)}
-                    disabled={!selectedSubject || isInitializing}
-                    className="min-w-[260px]"
-                  >
-                    <Mic className="w-4 h-4 mr-2" />
-                    Enter Viva Room
-                    <ArrowRight className="w-4 h-4 ml-2" />
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Ethical Guardrail Disclaimer */}
-          <div className="flex items-center justify-center gap-2 text-xs text-[var(--text-secondary)] pt-4 text-center">
-            <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)] shrink-0" />
-            <span>
-              Your assessment supports a conversation. It is advisory only, never a cheating detector or a final judgement.
-            </span>
-          </div>
-        </div>
+        <StudentHome
+          subjects={subjects}
+          subjectsError={fetchError}
+          onRetry={loadSubjects}
+          onStart={handleStart}
+          isStarting={isInitializing}
+        />
       ) : (
         /* ------------------------------------------------------------- */
         /* Active Viva Examination Room                                  */
@@ -489,10 +413,17 @@ export default function StudentVivaPage() {
               </div>
             </div>
 
-            <Badge variant="advisory">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              Advisory Evaluation Engine Active
-            </Badge>
+            {examinerState === "completed" ? (
+              <Button size="sm" variant="ghost" onClick={backToDashboard}>
+                <ArrowLeft className="w-3.5 h-3.5" />
+                Back to dashboard
+              </Button>
+            ) : (
+              <Badge variant="advisory">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                Viva in progress
+              </Badge>
+            )}
           </div>
 
           {/* Live Error Notification */}
@@ -555,9 +486,22 @@ export default function StudentVivaPage() {
                 </div>
 
                 {examinerState === "completed" ? (
-                  <p className="p-4 rounded-xl bg-[var(--bg-card-subtle)] border border-[var(--border-default)] text-sm text-[var(--text-secondary)]">
-                    Your viva is complete. Your teacher will review the recording, transcript and scores.
-                  </p>
+                  <div className="p-4 rounded-xl bg-[var(--bg-card-subtle)] border border-[var(--border-default)] space-y-3">
+                    <p className="text-sm text-[var(--text-secondary)]">
+                      Your viva is complete. Your teacher will review the recording, transcript and scores.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {session && (
+                        <Button size="sm" onClick={() => navigate(`/student/results/${session.id}`)}>
+                          <FileText className="w-3.5 h-3.5" />
+                          See your results
+                        </Button>
+                      )}
+                      <Button size="sm" variant="outline" onClick={backToDashboard}>
+                        Back to dashboard
+                      </Button>
+                    </div>
+                  </div>
                 ) : (
                   <>
                     {/* Candidate Live Transcription Output */}

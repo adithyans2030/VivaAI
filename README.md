@@ -67,11 +67,15 @@ wrong Python.
 
 Open http://localhost:3000 and sign in:
 
-| Role | Email | Password |
+| Role | Sign in with | Password |
 |---|---|---|
 | Teacher | `teacher@vivaiq.edu` | `teacher123` |
-| Student | `student@vivaiq.edu` | `student123` |
+| Student | register number `2347001` (or `student@vivaiq.edu`) | `student123` |
 | Admin | `admin@vivaiq.edu` | `admin123` |
+
+Students sign in with their **register number**. Teachers add them by importing a class list (CSV of
+register number, name, email) on the **Students** page; each student gets a temporary password and picks
+their own at first sign-in. Public sign-up is off (`ALLOW_SELF_REGISTRATION=false`).
 
 The demo profile uses **mock** models: questions are scripted and transcripts are canned. To run real
 vivas, install `requirements-ml.txt` (`.\.venv\Scripts\python -m pip install -r requirements-ml.txt`), run Ollama, and set `DEMO_MODE=false`, `LLM_PROVIDER=ollama`,

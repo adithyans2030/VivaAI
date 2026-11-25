@@ -37,6 +37,7 @@ async def seed() -> None:
         # 3. Student
         student = User(
             email="student@vivaiq.edu",
+            register_number="2347001",
             hashed_password=get_password_hash("student123"),
             full_name="Ada Lovelace",
             role=UserRole.STUDENT,
@@ -57,7 +58,7 @@ async def seed() -> None:
         print("Demo seed data created successfully:")
         print("  - Admin:   admin@vivaiq.edu / admin123")
         print("  - Teacher: teacher@vivaiq.edu / teacher123")
-        print("  - Student: student@vivaiq.edu / student123")
+        print("  - Student: student@vivaiq.edu or register number 2347001 / student123")
         print(f"  - Subject: {subject.name} ({subject.code})")
 
 

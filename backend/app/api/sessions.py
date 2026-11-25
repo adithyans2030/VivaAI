@@ -20,6 +20,7 @@ from app.schemas.session import (
     SessionResponse,
 )
 from app.services import auth_state
+from app.services.student_view import for_student
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -112,16 +113,20 @@ async def list_sessions(
         stmt = stmt.where(VivaSession.overall_authenticity_likelihood == flag_level)
 
     result = await db.execute(stmt)
-    return [
+    items = [
         SessionListItem.model_validate(s).model_copy(
             update={
                 "student_name": s.student.full_name if s.student else None,
+                "student_register_number": s.student.register_number if s.student else None,
                 "subject_name": s.subject.name if s.subject else None,
                 "subject_code": s.subject.code if s.subject else None,
             }
         )
         for s in result.scalars().all()
     ]
+    if current_user.role == UserRole.STUDENT:
+        items = [for_student(i) for i in items]
+    return items
 
 
 @router.get("/{session_id}", response_model=SessionDetailResponse)
@@ -156,9 +161,10 @@ async def get_session_details(
 
     detail = SessionDetailResponse.model_validate(session)
     detail.student_name = session.student.full_name if session.student else None
+    detail.student_register_number = session.student.register_number if session.student else None
     detail.subject_name = session.subject.name if session.subject else None
     detail.subject_code = session.subject.code if session.subject else None
-    return detail
+    return for_student(detail) if current_user.role == UserRole.STUDENT else detail
 
 
 @router.get("/{session_id}/state")

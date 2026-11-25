@@ -10,7 +10,7 @@ the server. It reflects the current code; if you change providers or deployment,
 
 | Data | When | Where it is stored |
 |---|---|---|
-| Account: email, full name, bcrypt password hash, role | Registration / admin creation | Database (`users`) |
+| Account: email, full name, register number, bcrypt password hash, role | Class-list import by a teacher / admin creation | Database (`users`) |
 | Recording consent flag | Before every viva (mandatory checkbox) | Database (`viva_sessions.recording_consent`) |
 | **Voice recordings** of each answer | During the viva, only after consent | Disk: `AUDIO_STORAGE_PATH/<session_id>/` |
 | Transcripts with word timestamps | After each answer | Database (`turns`) |
@@ -34,8 +34,8 @@ Consent is stored with the session.
 
 | Role | Access |
 |---|---|
-| Student | Their own sessions, reports and recordings only |
-| Teacher | Sessions, transcripts, recordings, notes and exports **only for subjects they own** |
+| Student | Their own sessions, scores, feedback and recordings only. The advisory authenticity analysis and teacher notes are never shown to students |
+| Teacher | Sessions, transcripts, recordings, notes and exports **only for subjects they own**; the student list (register number, name, email), with viva activity counted only for their own subjects; can import students and reset their passwords |
 | Admin | Everything; creates teacher/admin accounts |
 
 The same rule is enforced on every session endpoint and on audio downloads (see

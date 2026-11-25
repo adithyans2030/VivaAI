@@ -40,11 +40,12 @@ Anything else returns **403**. `GET /sessions` applies the same rule as a filter
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/auth/register` | public | Creates a **student** account; any `role` in the body is ignored. Password ≥ 8 chars. Rate limit: 10/min per IP. |
-| POST | `/auth/login` | public | Form-encoded `username` (email) + `password` (OAuth2 password flow). Returns `access_token`, `refresh_token`, `expires_in` and sets the httpOnly session cookies. Rate limit: 10/min per IP+email. |
+| POST | `/auth/register` | public, **off by default** | Returns 403 unless `ALLOW_SELF_REGISTRATION=true`; students are normally created by CSV import. When enabled, creates a **student** account (any `role` is ignored). Password ≥ 8 chars. Rate limit: 10/min per IP. |
+| POST | `/auth/login` | public | Form-encoded `username` + `password` (OAuth2 password flow). `username` is an email (case-insensitive) or, without `@`, a register number. Returns `access_token`, `refresh_token`, `expires_in` and sets the httpOnly session cookies. Rate limit: 10/min per IP+email. |
 | POST | `/auth/refresh` | refresh token | `{"refresh_token"}` → new access **and** refresh token in the body. Without a body, the refresh cookie is used and the new tokens are returned **only as cookies** (needs `X-VivaIQ-CSRF`). Either way the old refresh token is revoked (rotation, persisted in the DB); reusing it returns 401. |
 | POST | `/auth/logout` | refresh token | Revokes the refresh token from the body (`{"refresh_token"}`) or the cookie, and clears the cookies. No valid access token needed. |
-| GET | `/auth/me` | any user | Current profile. |
+| GET | `/auth/me` | any user | Current profile, including `register_number` and `must_change_password`. |
+| POST | `/auth/me/password` | any user | `{current_password, new_password (≥ 8)}`. Clears `must_change_password`; the frontend requires it after signing in with a temporary password. |
 | GET | `/auth/me/export-data` | any user | Data export: profile plus every session with turns, transcripts, scores and feedback. |
 | DELETE | `/auth/me/delete-account-data` | any user | Permanently deletes the caller's account, sessions and audio. |
 | POST | `/auth/admin/users` | admin | Create `teacher` or `admin` accounts (the only way to create them). |
@@ -63,14 +64,24 @@ Anything else returns **403**. `GET /sessions` applies the same rule as a filter
 | GET | `/documents/{id}/status` | any user | `ingestion_status`: `pending` / `processing` / `completed` / `failed`, `chunk_count`, `error_message`. |
 | DELETE | `/documents/{id}` | teacher | Removes the file and its vectors. |
 
+## Students (`/users`)
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| POST | `/users/students/import` | teacher / admin | Multipart `file`: a UTF-8 CSV (≤ 1 MB, ≤ 1000 rows) with columns register number, name and email (headers such as `register_number`, `Register No`, `roll_no`, `name`, `email` are recognised). Creates student accounts with a random 10-character **temporary password** and `must_change_password: true`. Returns `created[]` (including each temporary password, shown only in this response) and `skipped[]` with the row number and reason (malformed register number, invalid email, duplicate in the file, or an existing account). Existing accounts are never changed. |
+| GET | `/users/students` | teacher / admin | All students, optional `q` search (register number, name, email). Viva counts and average score cover only the caller's own subjects (admins: all). `awaiting_first_login` means the student is still on a temporary password. |
+| POST | `/users/students/{id}/reset-password` | teacher / admin | New temporary password for a student (404 for non-students); they must change it at next sign-in. |
+
+Register numbers are stored upper-case: 3-32 letters, digits, `/` or `-`.
+
 ## Sessions (`/sessions`)
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
 | POST | `/sessions` | any user | `{"subject_id"}`; creates a session for the caller with `recording_consent: false`. |
 | POST | `/sessions/{id}/consent` | owner student / admin | `{"recording_consent": true}`. Required before the WebSocket will accept audio. |
-| GET | `/sessions` | any user | Filters: `subject_id`, `student_id`, `status_filter`, `flag_level`. Rows include `student_name`, `subject_name`, `subject_code`. |
-| GET | `/sessions/{id}` | session access rule | Full record including `turns[]` (question, transcript, word timestamps, rubric, feedback, authenticity reasons, source references, prompt version). |
+| GET | `/sessions` | any user | Filters: `subject_id`, `student_id`, `status_filter`, `flag_level`. Rows include `student_name`, `student_register_number`, `subject_name`, `subject_code`. Students get their own sessions with the authenticity fields set to `unknown`/empty and no teacher notes. |
+| GET | `/sessions/{id}` | session access rule | Full record including `turns[]` (question, transcript, word timestamps, rubric, feedback, authenticity reasons, source references, prompt version). **Students** see scores, rubric and feedback, but not the authenticity analysis, word timestamps, teacher notes or `final_report`. |
 | GET | `/sessions/{id}/state` | session access rule | Lightweight resume state (same as the WebSocket `session_state`). |
 | POST | `/sessions/{id}/ws-ticket` | session access rule | `{"ticket", "expires_in": 30}`; single-use. 400 if the session is completed or cancelled. |
 | GET | `/sessions/{id}/turns/{turn_id}/audio` | session access rule | The student's recorded answer (WAV). Alias: `GET /audio/{session_id}/{turn_id}`. |
@@ -79,7 +90,7 @@ Anything else returns **403**. `GET /sessions` applies the same rule as a filter
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| GET | `/reports/sessions/{id}` | session access rule | Report with turns, analytics and the **advisory** authenticity summary. |
+| GET | `/reports/sessions/{id}` | session access rule | Report with turns, analytics and the **advisory** authenticity summary (teachers). Students get the same report without the authenticity summary, analytics and teacher notes. |
 | POST | `/reports/sessions/{id}/notes` | teacher + access rule | `{"teacher_notes"}` (≤ 5000 chars). |
 | POST | `/reports/sessions/{id}/override` | teacher + access rule | `{turn_id?, new_score (0–10), new_authenticity?, reason (≥ 5 chars)}`. Writes a `ScoreOverride` row and an `AuditLog` entry with before/after values. With `turn_id`, the session total is recomputed as the mean of turn scores. |
 | GET | `/reports/sessions/{id}/export/csv` | teacher + access rule | CSV of questions, transcripts, scores and authenticity flags; authenticity columns are labelled **(Advisory)** and an advisory note ends the file. |

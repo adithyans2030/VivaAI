@@ -8,6 +8,7 @@ from app.api.documents import router as documents_router
 from app.api.reports import router as reports_router
 from app.api.sessions import router as sessions_router
 from app.api.subjects import router as subjects_router
+from app.api.users import router as users_router
 
 api_router = APIRouter()
 
@@ -17,3 +18,4 @@ api_router.include_router(documents_router)
 api_router.include_router(sessions_router)
 api_router.include_router(reports_router)
 api_router.include_router(audio_router)
+api_router.include_router(users_router)

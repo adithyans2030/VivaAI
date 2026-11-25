@@ -30,6 +30,9 @@ Items are grouped by priority. Everything not listed here is implemented and cov
 
 ## Recently completed
 
+- Register numbers: students sign in with them; teachers import class lists (CSV) with temporary passwords, first-login password change, student list and password reset.
+- Student dashboard with past results and per-question feedback; teacher Overview page and simpler navigation.
+- The advisory authenticity analysis and teacher notes are no longer sent to students (WebSocket feedback, session and report APIs).
 - Browser session moved from `localStorage` tokens to httpOnly cookies with a CSRF header check.
 - WebSocket accepts single-use tickets only (the `?token=` fallback is gone).
 - Prompt-injection flags log the turn ID instead of the student's words.

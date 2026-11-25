@@ -5,6 +5,8 @@ import tempfile
 
 # Set testing environment variables before any app modules are loaded
 os.environ["ENVIRONMENT"] = "testing"
+# Several tests create accounts through public sign-up; production keeps it off by default.
+os.environ["ALLOW_SELF_REGISTRATION"] = "true"
 os.environ["DEMO_MODE"] = "true"
 os.environ["STT_PROVIDER"] = "mock"
 os.environ["LLM_PROVIDER"] = "mock"

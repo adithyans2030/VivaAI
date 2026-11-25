@@ -47,18 +47,19 @@ async def seed_demo():
         # 1. Seed Users
         print("\n[1/5] Seeding Users...")
         users_data = [
-            ("teacher@vivaiq.edu", "Dr. Alan Turing", "TeacherPass123!", UserRole.TEACHER),
-            ("alex@student.edu", "Alex Lovelace", "StudentPass123!", UserRole.STUDENT),
-            ("robert@student.edu", "Robert Smith", "StudentPass123!", UserRole.STUDENT),
+            ("teacher@vivaiq.edu", "Dr. Alan Turing", "TeacherPass123!", UserRole.TEACHER, None),
+            ("alex@student.edu", "Alex Lovelace", "StudentPass123!", UserRole.STUDENT, "2347002"),
+            ("robert@student.edu", "Robert Smith", "StudentPass123!", UserRole.STUDENT, "2347003"),
         ]
 
         user_map = {}
-        for email, full_name, password, role in users_data:
+        for email, full_name, password, role, register_number in users_data:
             stmt = select(User).where(User.email == email)
             existing = (await db.execute(stmt)).scalar_one_or_none()
             if not existing:
                 u = User(
                     email=email,
+                    register_number=register_number,
                     hashed_password=get_password_hash(password),
                     full_name=full_name,
                     role=role,
@@ -70,6 +71,8 @@ async def seed_demo():
                 user_map[email] = u
                 print(f"  [+] Created {role.value.upper()}: {email} (Password: {password})")
             else:
+                if register_number and not existing.register_number:
+                    existing.register_number = register_number
                 user_map[email] = existing
                 print(f"  [*] Existing {role.value.upper()}: {email}")
 

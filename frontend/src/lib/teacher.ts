@@ -13,3 +13,29 @@ export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 export const formatScore = (score: number | null | undefined) => (score != null ? `${score}/10` : "—");
+
+export const formatDate = (iso: string) =>
+  new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** "Name · 2347123" for lists; the register number is how faculty identify students. */
+export const studentLabel = (name?: string | null, registerNumber?: string | null) =>
+  [name || "Student", registerNumber].filter(Boolean).join(" · ");
+
+/** Start of the current week (Monday 00:00, local time). */
+export const startOfWeek = (now = new Date()) => {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d;
+};
+
+/** Where a signed-in user belongs. */
+export const homeFor = (role?: string) => (role === "teacher" || role === "admin" ? "/teacher" : "/student");
+
+/** Text colour for a 0-10 score: green from 7, amber from 4, red below. */
+export const scoreTone = (score: number | null | undefined) => {
+  if (score == null) return "text-[var(--text-muted)]";
+  if (score >= 7) return "text-emerald-600 dark:text-emerald-400";
+  if (score >= 4) return "text-amber-600 dark:text-amber-400";
+  return "text-[var(--error-text)]";
+};

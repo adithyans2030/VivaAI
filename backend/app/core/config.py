@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     AUTH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
     AUTH_COOKIE_DOMAIN: Optional[str] = None
     AUDIO_RETENTION_DAYS: int = 30
+    # Students are created by teachers/admins (CSV import). Public sign-up stays off unless enabled.
+    ALLOW_SELF_REGISTRATION: bool = False
 
     # Database
     DATABASE_URL: str = "sqlite+aiosqlite:///./vivaiq.db"

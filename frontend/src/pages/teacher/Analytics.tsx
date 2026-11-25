@@ -135,7 +135,7 @@ export default function AnalyticsPage() {
               </tbody>
             </table>
             <p className="px-5 py-3 text-[11px] text-[var(--text-muted)] border-t border-[var(--border-default)]">
-              Open <Link to="/teacher" className="text-[var(--accent-primary)] hover:underline">Viva Sessions</Link> and
+              Open <Link to="/teacher/sessions?filter=review" className="text-[var(--accent-primary)] hover:underline">Vivas</Link> and
               filter by &ldquo;Needs review&rdquo; to see the flagged sessions.
             </p>
           </section>

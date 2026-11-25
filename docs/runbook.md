@@ -61,13 +61,16 @@ npm install
 
 Accounts after seeding (run `seed` first: `seed_demo` keeps existing accounts and creates no admin):
 
-| Role | Email | Password |
+| Role | Sign in with | Password |
 |---|---|---|
 | Admin | `admin@vivaiq.edu` | `admin123` |
 | Teacher (owns CS301) | `teacher@vivaiq.edu` | `teacher123` (`TeacherPass123!` if only `seed_demo` was run) |
-| Student | `student@vivaiq.edu` | `student123` |
-| Student, demo "authentic" viva | `alex@student.edu` | `StudentPass123!` |
-| Student, demo "flagged" viva | `robert@student.edu` | `StudentPass123!` |
+| Student | `2347001` or `student@vivaiq.edu` | `student123` |
+| Student, demo "authentic" viva | `2347002` or `alex@student.edu` | `StudentPass123!` |
+| Student, demo "flagged" viva | `2347003` or `robert@student.edu` | `StudentPass123!` |
+
+For a real class, sign in as the teacher, open **Students → Import class list**, upload a CSV with
+`register_number,full_name,email`, and download the temporary passwords to hand out.
 
 These are demo credentials. Change or remove them before any real use.
 

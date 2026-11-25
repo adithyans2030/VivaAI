@@ -115,22 +115,17 @@ speaks the question with the Web Speech API. `is_repeat: true` marks a replay re
     "rubric": {
       "correctness": 8, "completeness": 6, "clarity": 8, "depth": 7,
       "missing_points": ["bounded waiting"], "incorrect_claims": []
-    },
-    "authenticity": {
-      "likelihood": "low",
-      "confidence": 0.82,
-      "reasons": ["…"],
-      "is_advisory": true,
-      "disclaimer": "Advisory signal to support teacher judgment, not an automated accusation."
     }
   }
 }
 ```
 
+The advisory authenticity analysis is stored for teachers and is **never sent to the student**.
+
 ### `session_complete`
-The final report: `session_id`, `student_id`, `subject_id`, `status`, `total_score`, `turns_count`,
-`authenticity` (same advisory shape as above) and `turn_summaries[]`
-(`turn_number`, `question_text`, `question_type`, `student_transcript`, `score_0_10`, `feedback`, `authenticity_likelihood`).
+The student's summary: `session_id`, `student_id`, `subject_id`, `status`, `total_score`, `turns_count` and
+`turn_summaries[]` (`turn_number`, `question_text`, `question_type`, `student_transcript`, `score_0_10`, `feedback`).
+The full report with the authenticity analysis is stored on the session for teachers.
 
 ### `error`
 `{"code": string, "message": string}`. The connection stays open unless stated otherwise.

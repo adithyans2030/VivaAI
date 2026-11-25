@@ -87,11 +87,11 @@ export default function SessionDetail() {
   return (
     <>
       <Link
-        to="/teacher"
+        to="/teacher/sessions"
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
       >
         <ArrowLeft className="w-3.5 h-3.5" />
-        All sessions
+        All vivas
       </Link>
 
       {loadError && <ErrorBanner message={loadError} />}
@@ -108,6 +108,9 @@ export default function SessionDetail() {
                 <h1 className="font-editorial text-2xl sm:text-3xl font-normal text-[var(--text-primary)]">
                   {session.student_name || "Student"}
                 </h1>
+                {session.student_register_number && (
+                  <p className="text-xs font-mono text-[var(--text-muted)] mt-0.5">Register no. {session.student_register_number}</p>
+                )}
                 <p className="text-sm text-[var(--text-secondary)] mt-1">
                   {session.subject_name || "Course viva"} · {formatDateTime(session.created_at)}
                 </p>

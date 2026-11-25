@@ -40,6 +40,7 @@ class SessionListItem(SessionResponse):
     subject_name: Optional[str] = None
     subject_code: Optional[str] = None
     student_name: Optional[str] = None
+    student_register_number: Optional[str] = None
 
 
 class SessionDetailResponse(SessionListItem):

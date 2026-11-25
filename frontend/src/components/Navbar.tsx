@@ -24,13 +24,16 @@ export default function Navbar() {
         return cached ? api.getMe() : null;
       })
       .then((me) => {
-        if (!cancelled && me) setUser(me);
+        if (cancelled || !me) return;
+        setUser(me);
+        // A temporary password (class-list import or reset) must be replaced before anything else.
+        if (me.must_change_password && pathname !== "/change-password") navigate("/change-password");
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [pathname]);
+  }, [pathname, navigate]);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 10);
@@ -100,14 +103,19 @@ export default function Navbar() {
 
           {user ? (
             <div className="flex items-center gap-2">
-              <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)]">
+              <Link
+                to="/change-password"
+                title="Change password"
+                className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[var(--bg-card)] border border-[var(--border-subtle)] hover:border-[var(--border-emphasis)] transition-colors"
+              >
                 <div className="w-5 h-5 rounded-full bg-gradient-to-br from-[var(--accent-1)] to-[var(--accent-2)] flex items-center justify-center text-[10px] font-bold text-[var(--bg-base)]">
                   {user.full_name?.[0]?.toUpperCase() ?? "U"}
                 </div>
-                <span className="text-xs font-medium text-[var(--text-secondary)] max-w-[120px] truncate">
+                <span className="text-xs font-medium text-[var(--text-secondary)] max-w-[160px] truncate">
                   {user.full_name}
+                  {user.register_number && <span className="text-[var(--text-muted)]"> · {user.register_number}</span>}
                 </span>
-              </div>
+              </Link>
               <button
                 onClick={handleLogout}
                 aria-label="Log out"
