@@ -5,9 +5,14 @@ export const errorText = (err: unknown, fallback = "Server error") => (err insta
 
 export const isFinished = (s: Pick<VivaSession, "status">) => s.status === "completed";
 
-/** Completed sessions with a medium/high advisory flag are the ones worth a teacher's look. */
+/** Proctoring noticed something worth checking (several minor events, or one serious one). */
+export const proctoringFlagged = (s: Pick<VivaSession, "proctoring_concern">) =>
+  s.proctoring_concern === "medium" || s.proctoring_concern === "high";
+
+/** Completed sessions with a medium/high advisory flag (voice or proctoring) are the ones worth a teacher's look. */
 export const needsReview = (s: VivaSession) =>
-  isFinished(s) && (s.overall_authenticity_likelihood === "medium" || s.overall_authenticity_likelihood === "high");
+  isFinished(s) &&
+  (s.overall_authenticity_likelihood === "medium" || s.overall_authenticity_likelihood === "high" || proctoringFlagged(s));
 
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });

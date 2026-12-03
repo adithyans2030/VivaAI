@@ -30,6 +30,7 @@ Items are grouped by priority. Everything not listed here is implemented and cov
 
 ## Recently completed
 
+- Proctoring: on-device face checks (no face, another person, looking away), tab/window/full-screen/copy-paste/second-screen events, student reminders, teacher timeline with flagged snapshots; included in the "Needs review" queue and exports. Possible next steps: a per-subject on/off switch for practice vivas, and tuning the looking-away thresholds with real classroom webcams.
 - Register numbers: students sign in with them; teachers import class lists (CSV) with temporary passwords, first-login password change, student list and password reset.
 - Student dashboard with past results and per-question feedback; teacher Overview page and simpler navigation.
 - The advisory authenticity analysis and teacher notes are no longer sent to students (WebSocket feedback, session and report APIs).

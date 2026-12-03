@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import { useEffect, useMemo, useState } from "react";
 import { api, StudentRosterItem, Subject, User, VivaSession } from "@/lib/api";
-import { ErrorBanner, FlagBadge, PageHeader, card } from "@/components/teacher/shared";
+import { ErrorBanner, FlagBadge, PageHeader, ProctorBadge, card } from "@/components/teacher/shared";
 import {
   errorText,
   formatDateTime,
@@ -29,7 +29,10 @@ function SessionRow({ s }: { s: VivaSession }) {
             {s.subject_code || s.subject_name} · {formatDateTime(s.created_at)}
           </div>
         </div>
-        <FlagBadge session={s} />
+        <div className="flex flex-col sm:flex-row items-end sm:items-center gap-1 sm:gap-2 shrink-0">
+          <FlagBadge session={s} />
+          <ProctorBadge session={s} />
+        </div>
         <span className={`w-12 text-right font-editorial ${scoreTone(s.total_score)}`}>{formatScore(s.total_score)}</span>
         <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
       </Link>
@@ -116,7 +119,7 @@ export default function TeacherOverview() {
   const setupDone = steps.every((s) => s.done);
 
   const tiles = [
-    { label: "Need review", value: data.review.length, href: "/teacher/sessions?filter=review", hint: "Completed vivas with an advisory flag" },
+    { label: "Need review", value: data.review.length, href: "/teacher/sessions?filter=review", hint: "Flagged by the voice check or proctoring" },
     { label: "Completed this week", value: data.thisWeek, href: "/teacher/sessions", hint: "Since Monday" },
     { label: "Students", value: students.length, href: "/teacher/students", hint: "On your class lists" },
     {

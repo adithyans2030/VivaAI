@@ -14,6 +14,7 @@ os.environ["LLM_PROVIDER"] = "mock"
 # Keep uploads, recordings and the vector store out of the real ./data directory.
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="vivaiq-test-data-")
 os.environ["AUDIO_STORAGE_PATH"] = os.path.join(os.environ["DATA_DIR"], "audio")
+os.environ["PROCTORING_STORAGE_PATH"] = os.path.join(os.environ["DATA_DIR"], "proctoring")
 os.environ["DOCUMENT_STORAGE_PATH"] = os.path.join(os.environ["DATA_DIR"], "documents")
 os.environ["CHROMA_PERSIST_PATH"] = os.path.join(os.environ["DATA_DIR"], "chromadb")
 

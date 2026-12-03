@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Mic, ShieldCheck, Check, AlertCircle, Volume2 } from "lucide-react";
 import Button from "@/components/ui/Button";
+import CameraCheck, { type CameraCheckResult } from "@/components/student/CameraCheck";
 import type { WebkitWindow } from "@/lib/audio-recorder";
 
 interface MicCheckModalProps {
@@ -20,6 +21,7 @@ export default function MicCheckModal({
   const [micVolume, setMicVolume] = useState(0); // 0 to 100
   const [consentChecked, setConsentChecked] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [cameraResult, setCameraResult] = useState<CameraCheckResult>("pending");
 
   const audioContextRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
@@ -90,7 +92,7 @@ export default function MicCheckModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-[var(--bg-card)] rounded-3xl p-6 sm:p-8 border border-[var(--border-default)] shadow-2xl space-y-6 text-[var(--text-primary)] transition-colors">
+      <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-[var(--bg-card)] rounded-3xl p-6 sm:p-8 border border-[var(--border-default)] shadow-2xl space-y-6 text-[var(--text-primary)] transition-colors">
         {/* Header */}
         <div className="flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-xl bg-[var(--bg-card-subtle)] border border-[var(--border-default)] flex items-center justify-center text-[var(--accent-primary)]">
@@ -98,7 +100,7 @@ export default function MicCheckModal({
           </div>
           <div>
             <h2 className="font-editorial text-2xl font-normal text-[var(--text-primary)] tracking-tight">
-              Microphone & Readiness Check
+              Camera, microphone &amp; rules
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
               Oral viva voce for: <span className="font-semibold text-[var(--text-primary)]">{subjectName}</span>
@@ -137,14 +139,29 @@ export default function MicCheckModal({
           )}
         </div>
 
+        <CameraCheck onResult={setCameraResult} />
+
         {/* Privacy & Recording Consent */}
         <div className="bg-[var(--bg-card-subtle)] rounded-2xl p-4 border border-[var(--border-default)] space-y-3">
           <div className="flex items-center gap-2 text-[var(--text-primary)] font-medium text-xs">
             <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)]" />
-            Candidate Privacy & Examination Consent
+            This viva is proctored
           </div>
+          <ul className="text-xs text-[var(--text-secondary)] leading-relaxed space-y-1 list-disc pl-4">
+            <li>Be alone, face the screen, and keep phones and notes away.</li>
+            <li>The viva runs in full screen. Stay on this tab until it ends.</li>
+            <li>
+              Your camera stays on. Face checks run on your own device; no video is uploaded. A photo is saved only at a
+              moment that gets flagged.
+            </li>
+            <li>
+              You&rsquo;ll see a reminder if something looks off. Your teacher reviews the notes; nothing ends your viva
+              automatically.
+            </li>
+          </ul>
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            Your oral responses are recorded and transcribed strictly for viva grading and advisory authenticity evaluation. Audio access is restricted exclusively to authorized course instructors.
+            Your answers are recorded and transcribed for grading. Recordings, flagged photos and proctoring notes are seen
+            only by your course teachers and deleted on the university&rsquo;s retention schedule.
           </p>
           <label className="flex items-center gap-3 cursor-pointer pt-1 group">
             <input
@@ -154,7 +171,7 @@ export default function MicCheckModal({
               className="w-4 h-4 rounded border-[var(--border-default)] text-[var(--accent-primary)] focus:ring-[var(--border-focus)] bg-[var(--bg-card)] cursor-pointer"
             />
             <span className="text-xs font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
-              I consent to voice audio recording during this examination session.
+              I agree to audio recording and camera proctoring during this viva.
             </span>
           </label>
         </div>
@@ -174,7 +191,7 @@ export default function MicCheckModal({
             type="button"
             variant="primary"
             size="md"
-            disabled={!micGranted || !consentChecked}
+            disabled={!micGranted || !consentChecked || cameraResult !== "ready"}
             onClick={onConsentAndProceed}
           >
             <Check className="w-4 h-4" />

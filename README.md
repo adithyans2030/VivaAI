@@ -13,9 +13,10 @@ in their own words. Teachers review every result and make every decision.
 - **Grounded questions:** teachers upload PDF, DOCX, TXT or MD; questions are generated from retrieved passages, vary in type (conceptual, application, compare/contrast, what-if, probe), and adapt in difficulty.
 - **Rubric grading:** correctness, completeness, clarity and depth, with missing points, incorrect claims and feedback. Strict JSON output; student speech is treated as untrusted input.
 - **Advisory authenticity analysis:** text overlap with course material, disfluency, pause placement, cadence, pitch, response latency and probe performance, compared with the student's own warm-up baseline. Always shown with reasons; **never changes a score**. See the [methodology and its limitations](docs/authenticity-methodology.md).
+- **Proctoring:** the camera is checked before the viva (face visible, nobody else in view) and watched during it on the student's own device: face missing, another person, looking away or down, leaving the tab or full screen, switching windows, copy/paste and a second screen. Students get a calm reminder; teachers get a timeline with a snapshot at camera-flagged moments. No video is uploaded and no emotion recognition is used. Advisory only: nothing ends a viva automatically.
 - **Teacher dashboard:** sessions with transcripts, per-answer audio playback, rubric scores, reasons, notes, audited grade/flag overrides, PDF and CSV export, and class analytics.
 - **Provider-agnostic:** Ollama (local), Gemini or Grok for the LLM; faster-whisper for speech-to-text; browser, EdgeTTS or Piper for speech. Switch by configuration only.
-- **Privacy:** mandatory recording consent, per-subject teacher access, automatic deletion of recordings after 30 days, student data export and deletion.
+- **Privacy:** mandatory recording and proctoring consent, per-subject teacher access, automatic deletion of recordings and proctoring snapshots after 30 days, student data export and deletion.
 
 ## Quickstart (about 5 minutes, no GPU needed)
 
@@ -110,6 +111,7 @@ CI (GitHub Actions) runs these plus coverage gates and dependency audits; `pre-c
 | [Authenticity methodology](docs/authenticity-methodology.md) | Signals, scoring, calibration status, **known limitations** |
 | [Privacy & retention](docs/privacy-and-retention.md) | What is stored, who can see it, what leaves the server, deletion |
 | [Security](docs/security.md) | Controls and known gaps |
+| [Moodle integration](docs/moodle-integration.md) | LTI 1.3 setup: single sign-on from Moodle, activity setup, gradebook sync |
 | [Runbook & demo script](docs/runbook.md) | Setup, troubleshooting, 10-minute stakeholder demo |
 | [Roadmap](docs/ROADMAP.md) | Deferred and not-yet-built items |
 

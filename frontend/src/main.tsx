@@ -10,6 +10,7 @@ import StudentResult from "./pages/StudentResult";
 import ChangePassword from "./pages/ChangePassword";
 import DesignSystem from "./pages/DesignSystem";
 import NotFound from "./pages/NotFound";
+import LtiSetup from "./pages/LtiSetup";
 import TeacherLayout from "./pages/teacher/TeacherLayout";
 import Overview from "./pages/teacher/Overview";
 import Sessions from "./pages/teacher/Sessions";
@@ -29,6 +30,7 @@ const router = createBrowserRouter([
       { path: "/student/results/:id", element: <StudentResult /> },
       { path: "/change-password", element: <ChangePassword /> },
       { path: "/design-system", element: <DesignSystem /> },
+      { path: "/lti/setup", element: <LtiSetup /> },
       {
         path: "/teacher",
         element: <TeacherLayout />,

@@ -19,23 +19,30 @@ the server. It reflects the current code; if you change providers or deployment,
 | Teacher notes, overrides with reasons | When a teacher acts | Database (`score_overrides`, `audit_logs`) |
 | Security records: revoked token ids, WebSocket tickets, login/registration attempt keys (IP + email) | On refresh/logout, viva connect, login | Database; purged automatically (tickets after 1 h, attempts after 24 h, revocations once the token would have expired) |
 | Course documents and their embeddings | Teacher upload | Disk: `DOCUMENT_STORAGE_PATH`, `CHROMA_PERSIST_PATH` |
+| **Proctoring events**: kind (face not visible, another person, looking away, left the tab, switched window, left full screen, copy/paste, second screen, camera stopped), time into the viva, duration | During the viva | Database (`proctor_events`), advisory summary on `viva_sessions` |
+| **Proctoring snapshots**: one 320 px JPEG at the moment a *camera* event is flagged (at most 40 per viva) | During the viva | Disk: `PROCTORING_STORAGE_PATH/<session_id>/` |
 
-No video, face or gaze data is collected. Live captions shown to the student come from the browser's
+**Camera proctoring runs on the student's device.** The browser's face detector (MediaPipe, served by
+this app, not a third-party CDN) looks at the camera to count faces and estimate head direction. Video is
+never uploaded or stored; only the events above and a snapshot at a flagged moment leave the device.
+No emotion recognition is performed. Live captions shown to the student come from the browser's
 own speech recognition (Chrome/Edge may process this audio on the browser vendor's servers); they are
 not stored. The stored transcript is produced by the server's Whisper model.
 
 ## 2. Consent
 
 A viva cannot start without consent: the WebSocket refuses audio (close code `4403`) until
-`recording_consent` is true, and the student must tick the consent box in the microphone-check dialog.
+`recording_consent` is true, and the student must tick the consent box in the readiness dialog. That box
+covers audio recording **and camera proctoring**; the dialog lists the proctoring rules and what is saved,
+and the viva cannot start without a working camera.
 Consent is stored with the session.
 
 ## 3. Who can access what
 
 | Role | Access |
 |---|---|
-| Student | Their own sessions, scores, feedback and recordings only. The advisory authenticity analysis and teacher notes are never shown to students |
-| Teacher | Sessions, transcripts, recordings, notes and exports **only for subjects they own**; the student list (register number, name, email), with viva activity counted only for their own subjects; can import students and reset their passwords |
+| Student | Their own sessions, scores, feedback and recordings only. The advisory authenticity analysis, the proctoring summary and teacher notes are never shown to students (they see live proctoring reminders during the viva) |
+| Teacher | Sessions, transcripts, recordings, proctoring events and snapshots, notes and exports **only for subjects they own**; the student list (register number, name, email), with viva activity counted only for their own subjects; can import students and reset their passwords |
 | Admin | Everything; creates teacher/admin accounts |
 
 The same rule is enforced on every session endpoint and on audio downloads (see
@@ -44,6 +51,8 @@ audit log with the teacher, the before/after values and a mandatory reason.
 
 The authenticity assessment is **advisory only**. It never changes a score automatically and is
 labelled as advisory in the UI, API payloads and exports. See [authenticity-methodology.md](authenticity-methodology.md).
+Proctoring is advisory in the same way: a student gets a reminder, the teacher gets the events, and
+nothing ends a viva or changes a score automatically.
 
 ## 4. Data leaving the server
 
@@ -65,7 +74,8 @@ and your institution's rules on sending student work to third parties.
 
 | Data | Retention |
 |---|---|
-| Voice recordings | Deleted automatically for **every session older than `AUDIO_RETENTION_DAYS`** (default **30**), including sessions abandoned mid-viva. The sweep runs at server start and then every 24 hours. |
+| Voice recordings and proctoring snapshots | Deleted automatically for **every session older than `AUDIO_RETENTION_DAYS`** (default **30**), including sessions abandoned mid-viva. The sweep runs at server start and then every 24 hours. |
+| Proctoring events (no images) | Kept with the session, like transcripts and scores |
 | Transcripts, scores, reports, audit log | Kept until the student's account is deleted (no automatic expiry yet; see ROADMAP) |
 | Course documents | Until a teacher deletes them |
 | Logs | Application logs omit passwords and tokens. Gemini API keys are sent in a header, not the URL, so they do not appear in request logs. |
@@ -73,9 +83,9 @@ and your institution's rules on sending student work to third parties.
 ## 6. Student rights: export and deletion
 
 - **Export:** `GET /api/v1/auth/me/export-data` returns the student's profile and every session with
-  questions, transcripts, scores and feedback as JSON.
+  questions, transcripts, scores, feedback and proctoring events (without snapshots) as JSON.
 - **Deletion:** `DELETE /api/v1/auth/me/delete-account-data` permanently deletes the account, all sessions
-  and turns, and all recordings on disk. This cannot be undone.
+  and turns, and all recordings and proctoring snapshots on disk. This cannot be undone.
 
 These are API endpoints; there is not yet a button for them in the student UI (see ROADMAP).
 

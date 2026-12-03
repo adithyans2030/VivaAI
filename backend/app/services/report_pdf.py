@@ -132,6 +132,19 @@ def build_session_pdf(session: VivaSession, turns: Sequence[Turn]) -> bytes:
     reasons = session.overall_authenticity_reasons or []
     body = "\n".join(f"- {r}" for r in reasons) if reasons else "No reasons recorded."
     pdf.multi_cell(0, 4.5, pdf.clean(f"{body}\n\n{ADVISORY_NOTE}"), fill=True, new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(2)
+
+    pdf.use_font(9, bold=True)
+    proctoring = (
+        "Not proctored"
+        if session.proctoring_started_at is None
+        else (session.proctoring_concern or "none").upper() + " concern"
+    )
+    pdf.multi_cell(0, 5, pdf.clean(f"Proctoring (advisory): {proctoring}"), fill=True, new_x="LMARGIN", new_y="NEXT")
+    pdf.use_font(8.5)
+    p_reasons = session.proctoring_reasons or []
+    p_body = "\n".join(f"- {r}" for r in p_reasons) if p_reasons else "No proctoring events recorded."
+    pdf.multi_cell(0, 4.5, pdf.clean(p_body), fill=True, new_x="LMARGIN", new_y="NEXT")
     pdf.ln(4)
 
     if session.teacher_notes:

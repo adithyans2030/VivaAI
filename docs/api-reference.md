@@ -78,13 +78,43 @@ Register numbers are stored upper-case: 3-32 letters, digits, `/` or `-`.
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/sessions` | any user | `{"subject_id"}`; creates a session for the caller with `recording_consent: false`. |
+| POST | `/sessions` | any user | `{"subject_id", "lti_launch_id"?}`; creates a session for the caller with `recording_consent: false`. With `lti_launch_id` (from a Moodle launch, the caller's own, unexpired, for that subject) the session is linked to the Moodle activity and its score is sent to the Moodle gradebook. |
 | POST | `/sessions/{id}/consent` | owner student / admin | `{"recording_consent": true}`. Required before the WebSocket will accept audio. |
 | GET | `/sessions` | any user | Filters: `subject_id`, `student_id`, `status_filter`, `flag_level`. Rows include `student_name`, `student_register_number`, `subject_name`, `subject_code`. Students get their own sessions with the authenticity fields set to `unknown`/empty and no teacher notes. |
 | GET | `/sessions/{id}` | session access rule | Full record including `turns[]` (question, transcript, word timestamps, rubric, feedback, authenticity reasons, source references, prompt version). **Students** see scores, rubric and feedback, but not the authenticity analysis, word timestamps, teacher notes or `final_report`. |
 | GET | `/sessions/{id}/state` | session access rule | Lightweight resume state (same as the WebSocket `session_state`). |
 | POST | `/sessions/{id}/ws-ticket` | session access rule | `{"ticket", "expires_in": 30}`; single-use. 400 if the session is completed or cancelled. |
 | GET | `/sessions/{id}/turns/{turn_id}/audio` | session access rule | The student's recorded answer (WAV). Alias: `GET /audio/{session_id}/{turn_id}`. |
+
+## Moodle / LTI 1.3 (`/lti`)
+
+See [Moodle integration](moodle-integration.md). Endpoints return 404 until `LTI_ISSUER` and `LTI_CLIENT_ID` are set.
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| GET/POST | `/lti/login` | none (Moodle) | OIDC login initiation. Redirects to Moodle's auth endpoint and sets a single-use state cookie (`SameSite=None; Secure`). |
+| POST | `/lti/launch` | signed `id_token` | Verifies the launch, signs the user in (session cookies) and redirects (303) to `/student`, `/teacher/sessions` or `/lti/setup`. Errors are shown as a small HTML page. |
+| GET | `/lti/jwks` | none | The tool's public signing key (Moodle "Public keyset URL"). |
+| GET | `/lti/config` | none | The values to enter in Moodle when registering the tool. |
+| GET | `/lti/launches/{id}` | the launching user | Activity, course and current subject of a launch; `can_manage` for course teachers. |
+| POST | `/lti/launches/{id}/subject` | teacher (Moodle Instructor) | `{"subject_id"}` of one of the caller's subjects: which subject the activity examines. |
+| POST | `/lti/launches/{id}/deep-link` | teacher (Moodle Instructor) | `{"subject_id"}` → `{"return_url", "jwt"}`: the signed "Select content" reply; the browser posts `JWT` to `return_url`. Single use. |
+| POST | `/lti/sessions/{id}/grade` | teacher who owns the subject / admin | Sends (or resends) the score to Moodle now → `{"synced_at", "error"}`. |
+
+Session responses carry `lti_resource_link_id`, `lti_grade_synced_at` and `lti_grade_error` (teacher view).
+
+## Proctoring (`/sessions/{id}/proctoring`)
+
+Face detection runs in the student's browser; these endpoints carry events, never video.
+
+| Method | Path | Auth | Notes |
+|---|---|---|---|
+| POST | `/sessions/{id}/proctoring/events` | the student taking the viva | `{"events": [{kind, offset_ms, duration_ms?, detail?, snapshot_b64?}]}`, 1-25 per call. `kind`: `started`, `camera_unavailable`, `no_face`, `multiple_faces`, `looking_away`, `tab_hidden`, `window_blur`, `fullscreen_exit`, `copy_paste`, `extended_display`. `snapshot_b64` is a JPEG ≤ 200 KB, kept only for `no_face`, `multiple_faces`, `looking_away`. Limits per viva: 400 events, 40 snapshots (extra events are not stored; `accepted` says how many were). 409 once the viva is cancelled or has been completed for more than 10 minutes. Returns only `{"accepted": n}`. |
+| GET | `/sessions/{id}/proctoring` | session access rule, **not students** | `{started_at, concern, reasons[], events[], disclaimer}`. `concern` is `none`/`low`/`medium`/`high` (advisory); `started_at` is null when proctoring never ran. Events carry a server-assigned `severity` and `has_snapshot`. |
+| GET | `/sessions/{id}/proctoring/events/{event_id}/snapshot` | session access rule, **not students** | The JPEG (`Cache-Control: private, no-store`). 404 when there is none or retention deleted it. |
+
+Session responses include `proctoring_started_at`, `proctoring_concern` and `proctoring_reasons` for
+teachers (null for students). CSV and PDF exports include the proctoring concern and reasons.
 
 ## Reports (`/reports`)
 

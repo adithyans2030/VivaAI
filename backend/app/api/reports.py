@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.api.deps import ensure_session_access, get_current_user, require_role
 from app.core.database import get_db
 from app.models.audit import AuditLog, ScoreOverride
-from app.models.session import AuthenticityLikelihood, VivaSession
+from app.models.session import AuthenticityLikelihood, SessionStatus, VivaSession
 from app.models.turn import Turn
 from app.models.user import User, UserRole
 from app.schemas.report import (
@@ -22,6 +22,7 @@ from app.schemas.report import (
     TeacherOverrideRequest,
 )
 from app.schemas.turn import TurnResponse
+from app.services.lti import schedule_grade_sync
 from app.services.report_pdf import build_session_pdf
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -206,12 +207,22 @@ async def override_score_or_flag(
     )
     db.add(audit)
     await db.flush()
+    if session.lti_resource_link_id and session.status == SessionStatus.COMPLETED:
+        # Commit first: the Moodle sync runs in its own transaction and must see the new score.
+        await db.commit()
+        schedule_grade_sync(session.id)
 
     return {
         "message": "Override applied and recorded in audit log",
         "updated_session_score": session.total_score,
         "updated_session_flag": session.overall_authenticity_likelihood,
     }
+
+
+def _proctoring_label(session: VivaSession) -> str:
+    if session.proctoring_started_at is None:
+        return "Not proctored"
+    return session.proctoring_concern or "none"
 
 
 @router.get("/sessions/{session_id}/export/csv")
@@ -270,13 +281,18 @@ async def export_session_csv(
                 turn.topic,
                 turn.question_text,
                 turn.transcript or "",
-                turn.score_0_10 or "",
+                turn.score_0_10 if turn.score_0_10 is not None else "",
                 turn.authenticity_likelihood.value,
                 f"{turn.authenticity_confidence:.2f}" if turn.authenticity_confidence is not None else "",
                 reasons_str,
                 turn.feedback or "",
             ]
         )
+
+    writer.writerow([])
+    writer.writerow(["Proctoring concern (Advisory)", _proctoring_label(session)])
+    for reason in session.proctoring_reasons or []:
+        writer.writerow(["Proctoring reason (Advisory)", reason])
 
     # Exports travel without the UI, so the advisory status must travel with them.
     writer.writerow([])

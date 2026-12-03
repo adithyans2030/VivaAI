@@ -11,48 +11,46 @@
     --font-mono: "JetBrains Mono", "Fira Code", monospace;
   }
 
-  /* ── Dark-first design tokens (premium dark theme) ──
-     .force-dark re-applies them to always-dark surfaces (e.g. the login brand panel)
-     so their text stays legible when the page is in light mode. */
+  /* Dusk palette, also used by fixed dark brand panels. */
   :root,
   .force-dark {
-    --bg-base: #070d14;
-    --bg-surface: #0c1420;
-    --bg-card: #111e2d;
-    --bg-card-hover: #152336;
-    --bg-card-subtle: #0f1a27;
-    --bg-overlay: rgba(7, 13, 20, 0.85);
+    --bg-base: #171621;
+    --bg-surface: #201e2b;
+    --bg-card: #292735;
+    --bg-card-hover: #343142;
+    --bg-card-subtle: #24222f;
+    --bg-overlay: rgba(23, 22, 33, 0.88);
 
     /* ── Borders ── */
-    --border-subtle: rgba(99, 160, 210, 0.08);
-    --border-default: rgba(99, 160, 210, 0.14);
-    --border-emphasis: rgba(99, 160, 210, 0.28);
-    --border-focus: #4a9eff;
+    --border-subtle: rgba(212, 202, 234, 0.08);
+    --border-default: rgba(212, 202, 234, 0.14);
+    --border-emphasis: rgba(212, 202, 234, 0.27);
+    --border-focus: #c7b4f2;
 
     /* ── Text ── */
-    --text-primary: #e8f0f8;
-    --text-secondary: #8ba7c4;
-    --text-muted: #4f6d8a;
-    --text-accent: #4a9eff;
+    --text-primary: #f3eff8;
+    --text-secondary: #c0b9ce;
+    --text-muted: #938ba4;
+    --text-accent: #d0bdf5;
 
     /* ── Brand gradient accents ── */
-    --accent-1: #4a9eff;   /* Electric Blue */
-    --accent-2: #3bf0aa;   /* Emerald */
-    --accent-3: #9b6dff;   /* Violet */
-    --accent-warm: #ff9142;
+    --accent-1: #c6b0f2;
+    --accent-2: #9ed5b5;
+    --accent-3: #e7c6b2;
+    --accent-warm: #edc892;
 
     /* ── Solid accent for selected chips/tabs, icons and links (used across pages). ── */
-    --accent-primary: #4a9eff;
-    --accent-hover: #6cb1ff;
-    --accent-contrast: #070d14;
+    --accent-primary: #c6b0f2;
+    --accent-hover: #d8c9f7;
+    --accent-contrast: #231f2d;
 
     /* ── Glows ── */
-    --glow-blue: rgba(74, 158, 255, 0.3);
-    --glow-green: rgba(59, 240, 170, 0.3);
-    --glow-violet: rgba(155, 109, 255, 0.25);
+    --glow-blue: rgba(198, 176, 242, 0.22);
+    --glow-green: rgba(158, 213, 181, 0.2);
+    --glow-violet: rgba(231, 198, 178, 0.18);
 
     /* ── Status ── */
-    --success: #3bf0aa;
+    --success: #9ed5b5;
     --warning: #fbbf24;
     --error: #ff4d6d;
     --error-bg: rgba(255, 77, 109, 0.08);
@@ -60,48 +58,50 @@
     --error-text: #ff7090;
 
     /* ── Logo ── */
-    --logo-bg: linear-gradient(135deg, #4a9eff, #3bf0aa);
-    --logo-fg: #070d14;
+    --logo-bg: linear-gradient(135deg, #c6b0f2, #9ed5b5);
+    --logo-fg: #231f2d;
   }
 
   /* Light mode override */
   .light {
-    --bg-base: #f6f8fb;
-    --bg-surface: #ffffff;
-    --bg-card: #f0f4f9;
-    --bg-card-hover: #e8edf5;
-    --bg-card-subtle: #f5f7fa;
-    --bg-overlay: rgba(246, 248, 251, 0.90);
+    --bg-base: #faf8f4;
+    --bg-surface: #fffefa;
+    --bg-card: #f4f0f8;
+    --bg-card-hover: #ece6f3;
+    --bg-card-subtle: #f8f5fa;
+    --bg-overlay: rgba(250, 248, 244, 0.92);
 
-    --border-subtle: rgba(30, 80, 150, 0.06);
-    --border-default: rgba(30, 80, 150, 0.12);
-    --border-emphasis: rgba(30, 80, 150, 0.22);
-    --border-focus: #2563eb;
+    --border-subtle: rgba(93, 76, 119, 0.08);
+    --border-default: rgba(93, 76, 119, 0.14);
+    --border-emphasis: rgba(93, 76, 119, 0.25);
+    --border-focus: #8065ad;
 
-    --text-primary: #0f1c2e;
-    --text-secondary: #3a5a7c;
-    --text-muted: #7a96b2;
-    --text-accent: #1d6bff;
+    --text-primary: #302b3c;
+    --text-secondary: #625b70;
+    --text-muted: #817a8c;
+    --text-accent: #715694;
 
-    --accent-1: #1d6bff;
-    --accent-2: #10b981;
-    --accent-3: #7c3aed;
+    --accent-1: #8065ad;
+    --accent-2: #648c70;
+    --accent-3: #a66f58;
 
-    --accent-primary: #1d6bff;
-    --accent-hover: #1558d6;
-    --accent-contrast: #ffffff;
+    --accent-primary: #8065ad;
+    --accent-hover: #6c5396;
+    --accent-contrast: #fffefa;
 
-    --glow-blue: rgba(29, 107, 255, 0.15);
-    --glow-green: rgba(16, 185, 129, 0.15);
-    --glow-violet: rgba(124, 58, 237, 0.12);
+    --glow-blue: rgba(128, 101, 173, 0.12);
+    --glow-green: rgba(100, 140, 112, 0.12);
+    --glow-violet: rgba(166, 111, 88, 0.1);
 
-    --success: #10b981;
+    --success: #527c5d;
     --error: #e11d48;
     --error-bg: rgba(225, 29, 72, 0.06);
     --error-border: rgba(225, 29, 72, 0.2);
     --error-text: #be123c;
 
-    --logo-fg: #ffffff;
+    --logo-bg: linear-gradient(135deg, #c6b0f2, #9ed5b5);
+
+    --logo-fg: #302b3c;
   }
 }
 
@@ -246,8 +246,8 @@ body {
 }
 
 @keyframes beacon-pulse {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(59, 240, 170, 0.6); }
-  50% { opacity: 0.8; box-shadow: 0 0 0 6px rgba(59, 240, 170, 0); }
+  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--glow-green); }
+  50% { opacity: 0.8; box-shadow: 0 0 0 6px transparent; }
 }
 
 @keyframes fade-in-up {

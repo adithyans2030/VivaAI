@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api, User } from "@/lib/api";
 import BrandLogo from "@/components/BrandLogo";
 import ThemeToggle from "@/components/ThemeToggle";
-import { Mic, LayoutDashboard, LogOut, LogIn } from "lucide-react";
+import { Mic, LayoutDashboard, LogOut, LogIn, BookOpen } from "lucide-react";
 
 export default function Navbar() {
   const { pathname } = useLocation();
@@ -50,13 +50,19 @@ export default function Navbar() {
   if (pathname === "/login") return null;
 
   // Each role only sees the workspace it can use; admins see both.
-  const navLinks = [
+  const workspaceLinks = [
     { href: "/student", label: "Student Viva", icon: Mic, match: "/student", roles: ["student", "admin"] },
     { href: "/teacher", label: "Teacher Portal", icon: LayoutDashboard, match: "/teacher", roles: ["teacher", "admin"] },
   ].filter((link) => user && link.roles.includes(user.role));
+  const navLinks = user
+    ? workspaceLinks
+    : [
+        { href: "/#how-it-works", label: "How it works", icon: BookOpen, match: "/#how-it-works", roles: [] },
+        { href: "/teacher", label: "For teachers", icon: LayoutDashboard, match: "/teacher", roles: [] },
+      ];
 
   const nav = (className: string) =>
-    navLinks.length > 1 && (
+    navLinks.length > 0 && (
       <nav
         aria-label="Primary"
         className={`${className} items-center gap-1 bg-[var(--bg-card)]/70 border border-[var(--border-subtle)] backdrop-blur-md rounded-2xl p-1`}
@@ -68,9 +74,9 @@ export default function Navbar() {
               key={href}
               to={href}
               aria-current={active ? "page" : undefined}
-              className={`flex flex-1 justify-center items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all duration-200 ${
+              className={`flex flex-1 justify-center items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-200 ${
                 active
-                  ? "bg-[var(--accent-1)] text-white shadow-[0_0_12px_rgba(74,158,255,0.4)]"
+                  ? "bg-[var(--bg-card-hover)] text-[var(--text-primary)]"
                   : "text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)]"
               }`}
             >
@@ -90,7 +96,7 @@ export default function Navbar() {
           : "bg-transparent border-b border-transparent"
       }`}
     >
-      <div className="max-w-7xl mx-auto px-5 py-3.5 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-3 flex items-center justify-between gap-3">
         {/* Brand */}
         <BrandLogo href="/" />
 
@@ -98,7 +104,7 @@ export default function Navbar() {
         {nav("hidden md:flex")}
 
         {/* Right side */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <ThemeToggle />
 
           {user ? (
@@ -127,10 +133,11 @@ export default function Navbar() {
           ) : (
             <Link
               to="/login"
-              className="flex items-center gap-1.5 text-xs font-semibold text-white px-4 py-2 rounded-xl transition-all duration-200"
+              className="flex items-center gap-1.5 text-xs font-semibold text-white px-3.5 py-2.5 rounded-xl transition-all duration-200"
               style={{
-                background: "linear-gradient(135deg, #4a9eff, #3bf0aa)",
-                boxShadow: "0 0 16px rgba(74, 158, 255, 0.3)",
+                background: "var(--logo-bg)",
+                color: "var(--logo-fg)",
+                boxShadow: "0 2px 12px var(--glow-blue)",
               }}
             >
               <LogIn className="w-3.5 h-3.5" />
@@ -139,7 +146,7 @@ export default function Navbar() {
           )}
         </div>
       </div>
-      {nav("flex md:hidden mx-5 mb-3")}
+      {nav("flex md:hidden mx-4 sm:mx-6 mb-3")}
     </header>
   );
 }

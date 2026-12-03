@@ -273,7 +273,11 @@ async def export_user_data(
     stmt = (
         select(VivaSession)
         .where(VivaSession.student_id == current_user.id)
-        .options(selectinload(VivaSession.turns), selectinload(VivaSession.subject))
+        .options(
+            selectinload(VivaSession.turns),
+            selectinload(VivaSession.subject),
+            selectinload(VivaSession.proctor_events),
+        )
     )
     sessions = (await db.execute(stmt)).scalars().all()
 
@@ -300,6 +304,12 @@ async def export_user_data(
                     }
                     for t in s.turns
                 ],
+                # The student's own proctoring record (event times, not snapshots)
+                "proctoring_events": [
+                    {"kind": e.kind, "offset_ms": e.offset_ms, "duration_ms": e.duration_ms}
+                    for e in s.proctor_events
+                    if e.kind != "started"
+                ],
             }
         )
 
@@ -325,13 +335,20 @@ async def delete_user_account_data(
 
     from app.models.session import VivaSession
 
-    # Delete audio files
+    if current_user.role != UserRole.STUDENT:
+        # Deleting a teacher cascades to their subjects and every student's vivas in them.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only student accounts can delete themselves. Ask an administrator to remove staff accounts.",
+        )
+
+    # Delete recordings and proctoring snapshots
     stmt = select(VivaSession).where(VivaSession.student_id == current_user.id)
     sessions = (await db.execute(stmt)).scalars().all()
     for s in sessions:
-        session_audio_dir = settings.AUDIO_STORAGE_PATH / s.id
-        if session_audio_dir.exists():
-            shutil.rmtree(session_audio_dir, ignore_errors=True)
+        for media_dir in (settings.AUDIO_STORAGE_PATH / s.id, settings.PROCTORING_STORAGE_PATH / s.id):
+            if media_dir.exists():
+                shutil.rmtree(media_dir, ignore_errors=True)
         await db.delete(s)
 
     # Delete user account

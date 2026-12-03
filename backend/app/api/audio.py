@@ -36,16 +36,18 @@ async def get_turn_audio(
 
     await ensure_session_access(db, current_user, session)
 
-    # Check file on disk
-    audio_path = settings.AUDIO_STORAGE_PATH / session_id / f"{turn_id}.wav"
-    if not audio_path.exists():
-        # Also check relative path from Turn record if available
-        turn_stmt = select(Turn).where(Turn.id == turn_id, Turn.session_id == session_id)
-        turn = (await db.execute(turn_stmt)).scalar_one_or_none()
-        if turn and turn.student_audio_path:
-            p = Path(turn.student_audio_path)
-            if p.exists():
-                audio_path = p
+    # The path is built from ids read back from the database, never from the URL: a crafted turn_id
+    # (e.g. one holding a Windows path separator) must not reach another session's recordings.
+    turn_stmt = select(Turn).where(Turn.id == turn_id, Turn.session_id == session.id)
+    turn = (await db.execute(turn_stmt)).scalar_one_or_none()
+    if turn is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Turn '{turn_id}' not found in session")
+
+    audio_path = settings.AUDIO_STORAGE_PATH / session.id / f"{turn.id}.wav"
+    if not audio_path.exists() and turn.student_audio_path:
+        p = Path(turn.student_audio_path)
+        if p.exists():
+            audio_path = p
 
     if not audio_path.exists():
         raise HTTPException(

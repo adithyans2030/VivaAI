@@ -175,6 +175,20 @@ async def viva_session_websocket(
                             },
                         )
                         continue
+                    if existing_turn.score_0_10 is not None:
+                        # Already graded: a second answer must not overwrite a score the student has seen.
+                        await manager.send_json(
+                            session_id,
+                            {
+                                "type": "error",
+                                "payload": {
+                                    "code": "TURN_ALREADY_ANSWERED",
+                                    "message": "This question has already been answered.",
+                                },
+                            },
+                        )
+                        manager.clear_audio_buffer(session_id)
+                        continue
                     active_turn_number = existing_turn.turn_number
 
                 # Retrieve buffered audio bytes and validate non-empty
@@ -434,11 +448,12 @@ async def viva_session_websocket(
 
                     report = await orchestrator.finalize_session(db, active_sess)
 
+                # Same student-safe summary as a normal finish: the authenticity analysis is teacher-only.
                 await manager.send_json(
                     session_id,
                     {
                         "type": "session_complete",
-                        "payload": report,
+                        "payload": completion_summary_for_student(report),
                     },
                 )
                 break

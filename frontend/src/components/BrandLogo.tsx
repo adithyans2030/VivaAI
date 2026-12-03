@@ -20,8 +20,9 @@ export default function BrandLogo({ className = "", size = "md", href = "/" }: B
       <div
         className={`${dims.badge} flex items-center justify-center font-bold font-mono text-[var(--bg-base)] shrink-0`}
         style={{
-          background: "linear-gradient(135deg, #4a9eff 0%, #3bf0aa 100%)",
-          boxShadow: "0 0 16px rgba(74, 158, 255, 0.4), 0 2px 8px rgba(0,0,0,0.3)",
+          background: "var(--logo-bg)",
+          color: "var(--logo-fg)",
+          boxShadow: "0 2px 10px var(--glow-blue)",
         }}
       >
         V

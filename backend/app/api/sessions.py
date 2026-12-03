@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import ensure_session_access, get_current_user
 from app.core.database import get_db
+from app.models.lti import LtiResourceLink
 from app.models.session import AuthenticityLikelihood, SessionStatus, VivaSession
 from app.models.subject import Subject
 from app.models.user import User, UserRole
@@ -20,6 +21,7 @@ from app.schemas.session import (
     SessionResponse,
 )
 from app.services import auth_state
+from app.services.lti import LtiError, get_launch
 from app.services.student_view import for_student
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
@@ -41,11 +43,32 @@ async def create_session(
             detail=f"Subject with id '{session_in.subject_id}' not found",
         )
 
+    lti_resource_link_id = None
+    if session_in.lti_launch_id:
+        try:
+            launch = await get_launch(db, session_in.lti_launch_id, student)
+        except LtiError as e:
+            raise HTTPException(status_code=e.status_code, detail=str(e))
+        link = (
+            (
+                await db.execute(select(LtiResourceLink).where(LtiResourceLink.id == launch.resource_link_id))
+            ).scalar_one_or_none()
+            if launch.kind == "resource" and launch.resource_link_id
+            else None
+        )
+        if link is None or link.subject_id != subject.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="This Moodle activity is set up for a different subject",
+            )
+        lti_resource_link_id = link.id
+
     session = VivaSession(
         student_id=student.id,
         subject_id=session_in.subject_id,
         status=SessionStatus.CREATED,
         recording_consent=False,
+        lti_resource_link_id=lti_resource_link_id,
     )
     db.add(session)
     await db.flush()

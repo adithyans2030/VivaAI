@@ -1,7 +1,7 @@
 """What students may see of their own vivas.
 
-Scores, rubric and feedback are theirs to see. The advisory authenticity analysis and teacher notes are
-for teachers only: they are signals to support a teacher's judgement, not results to show a student.
+Scores, rubric and feedback are theirs to see. The advisory authenticity analysis, the proctoring summary
+and teacher notes are for teachers only: they are signals to support a teacher's judgement, not results to show a student.
 """
 
 from typing import Any, Dict, TypeVar
@@ -19,6 +19,9 @@ def for_student(session: S) -> S:
         "overall_authenticity_confidence": None,
         "overall_authenticity_reasons": None,
         "teacher_notes": None,
+        "proctoring_concern": None,
+        "proctoring_reasons": None,
+        "lti_grade_error": None,
     }
     if hasattr(session, "turns"):
         update["turns"] = [

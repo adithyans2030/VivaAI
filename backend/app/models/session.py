@@ -1,9 +1,10 @@
 """VivaSession model."""
 
+from datetime import datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, String, Text
 from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -11,6 +12,7 @@ from app.core.database import Base
 
 if TYPE_CHECKING:
     from app.models.audit import ScoreOverride
+    from app.models.proctoring import ProctorEvent
     from app.models.subject import Subject
     from app.models.turn import Turn
     from app.models.user import User
@@ -67,6 +69,19 @@ class VivaSession(Base):
     overall_authenticity_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     overall_authenticity_reasons: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True)
 
+    # Proctoring (advisory, teacher-only). started_at is None when the browser never ran proctoring,
+    # e.g. vivas taken before proctoring existed. Concern: none | low | medium | high.
+    proctoring_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    proctoring_concern: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
+    proctoring_reasons: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True)
+
+    # Set when the viva was started from a Moodle activity: its score goes to that activity's gradebook column.
+    lti_resource_link_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("lti_resource_links.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    lti_grade_synced_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    lti_grade_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
     # Teacher review & overrides
     teacher_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     final_report: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
@@ -79,6 +94,12 @@ class VivaSession(Base):
         back_populates="session",
         cascade="all, delete-orphan",
         order_by="Turn.turn_number",
+    )
+    proctor_events: Mapped[List["ProctorEvent"]] = relationship(
+        "ProctorEvent",
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="ProctorEvent.offset_ms",
     )
     score_overrides: Mapped[List["ScoreOverride"]] = relationship(
         "ScoreOverride",

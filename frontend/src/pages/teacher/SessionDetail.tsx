@@ -5,9 +5,10 @@ import type { AuthenticityLevel } from "@/lib/ws";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import TurnAudio from "@/components/TurnAudio";
+import ProctoringPanel from "@/components/teacher/ProctoringPanel";
 import { ErrorBanner, FlagBadge, StatusBadge, card, fieldClass } from "@/components/teacher/shared";
 import { errorText, formatDateTime, formatScore, isFinished } from "@/lib/teacher";
-import { ArrowLeft, Download, Edit3, Info, Save, ShieldAlert, X } from "lucide-react";
+import { ArrowLeft, Download, Edit3, GraduationCap, Info, Save, ShieldAlert, X } from "lucide-react";
 
 export default function SessionDetail() {
   const { id = "" } = useParams<{ id: string }>();
@@ -23,6 +24,7 @@ export default function SessionDetail() {
   const [overrideScore, setOverrideScore] = useState("");
   const [overrideFlag, setOverrideFlag] = useState<AuthenticityLevel>("low");
   const [overrideReason, setOverrideReason] = useState("");
+  const [isSendingGrade, setIsSendingGrade] = useState(false);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -72,6 +74,8 @@ export default function SessionDetail() {
       await api.overrideScore(id, { new_score: parsedScore, new_authenticity: overrideFlag, reason: overrideReason.trim() });
       setSession({ ...session, total_score: parsedScore, overall_authenticity_likelihood: overrideFlag });
       setIsOverrideOpen(false);
+      // The new score is sent to Moodle in the background; show the outcome once it has had time to land.
+      if (session.lti_resource_link_id) setTimeout(() => void load(), 3000);
     } catch (err) {
       setActionError(`Failed to apply override: ${errorText(err)}`);
     }
@@ -80,6 +84,20 @@ export default function SessionDetail() {
   // A completed viva with no answered questions has nothing to assess; don't show "0% confidence" reasons.
   const assessed =
     !!session && isFinished(session) && !!session.overall_authenticity_likelihood && session.overall_authenticity_likelihood !== "unknown";
+
+  const sendGrade = async () => {
+    if (!session) return;
+    setIsSendingGrade(true);
+    setActionError(null);
+    try {
+      const result = await api.sendGradeToMoodle(session.id);
+      setSession({ ...session, lti_grade_synced_at: result.synced_at, lti_grade_error: result.error });
+    } catch (err) {
+      setActionError(`Could not send the grade to Moodle: ${errorText(err)}`);
+    } finally {
+      setIsSendingGrade(false);
+    }
+  };
 
   const exportAs = (format: "csv" | "pdf") =>
     void api.downloadSessionExport(id, format).catch((err) => setActionError(`Export ${format.toUpperCase()} failed: ${errorText(err)}`));
@@ -180,6 +198,39 @@ export default function SessionDetail() {
               </div>
             )}
           </section>
+
+          {session.lti_resource_link_id && (
+            <section className={`${card} p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+              <div className="flex items-start gap-3">
+                <GraduationCap className="w-5 h-5 mt-0.5 text-[var(--accent-primary)] shrink-0" />
+                <div className="space-y-0.5">
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">Moodle gradebook</div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {session.lti_grade_error ? (
+                      <span className="text-[var(--error-text)]">Not sent: {session.lti_grade_error}</span>
+                    ) : session.lti_grade_synced_at ? (
+                      `Score sent ${formatDateTime(session.lti_grade_synced_at)}. Overrides are sent automatically.`
+                    ) : isFinished(session) ? (
+                      "Not sent yet."
+                    ) : (
+                      "The score is sent when the viva is completed."
+                    )}
+                  </div>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={sendGrade}
+                isLoading={isSendingGrade}
+                disabled={!isFinished(session) || session.total_score == null}
+              >
+                {session.lti_grade_synced_at ? "Send again" : "Send to Moodle"}
+              </Button>
+            </section>
+          )}
+
+          <ProctoringPanel session={session} />
 
           {/* Turns */}
           <section className={`${card} p-5 sm:p-6 space-y-4`}>

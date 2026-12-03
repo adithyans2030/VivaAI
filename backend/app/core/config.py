@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # Storage Paths
     DATA_DIR: Path = Path("./data")
     AUDIO_STORAGE_PATH: Path = Path("./data/audio")
+    # Proctoring snapshots (taken only at flagged moments); deleted with the audio after AUDIO_RETENTION_DAYS.
+    PROCTORING_STORAGE_PATH: Path = Path("./data/proctoring")
     DOCUMENT_STORAGE_PATH: Path = Path("./data/documents")
     CHROMA_PERSIST_PATH: Path = Path("./data/chromadb")
 
@@ -85,6 +87,44 @@ class Settings(BaseSettings):
     # Viva Session Defaults
     MIN_QUESTIONS: int = 6
     MAX_QUESTIONS: int = 10
+
+    # Where the single-page frontend is served (LTI launches redirect the browser there).
+    FRONTEND_URL: str = "http://localhost:3000"
+
+    # Moodle (LTI 1.3). Integration is on when LTI_ISSUER and LTI_CLIENT_ID are set; both, and the
+    # deployment id, are shown by Moodle after the tool is registered (Site admin > Plugins >
+    # External tool > Manage tools > the tool's "View configuration details").
+    LTI_ISSUER: str = ""  # Moodle's "Platform ID": its wwwroot, e.g. https://lms.university.edu
+    LTI_CLIENT_ID: str = ""
+    LTI_DEPLOYMENT_IDS: Union[List[str], str] = []
+    # Derived from the issuer for Moodle when left empty (mod/lti/auth.php, token.php, certs.php).
+    LTI_AUTH_LOGIN_URL: str = ""
+    LTI_AUTH_TOKEN_URL: str = ""
+    LTI_PLATFORM_JWKS_URL: str = ""
+    # Public base URL of this backend as Moodle reaches it, e.g. https://viva.university.edu.
+    # Empty: taken from the incoming request (fine for local testing, not behind a proxy).
+    LTI_TOOL_BASE_URL: str = ""
+    # The tool's RSA signing key (PEM). Generated on first use when the file does not exist;
+    # it must persist across restarts and be shared by every backend instance.
+    LTI_PRIVATE_KEY_PATH: Optional[Path] = None
+    # Send each completed viva's score to the Moodle gradebook (and again after a teacher override).
+    LTI_SEND_GRADES: bool = True
+
+    @property
+    def lti_enabled(self) -> bool:
+        return bool(self.LTI_ISSUER and self.LTI_CLIENT_ID)
+
+    @field_validator("LTI_DEPLOYMENT_IDS", mode="before")
+    @classmethod
+    def assemble_deployment_ids(cls, v: Union[str, List[str]]) -> List[str]:
+        if isinstance(v, str):
+            v = v.strip()
+            if v.startswith("["):
+                import json
+
+                return [str(i) for i in json.loads(v)]
+            return [i.strip() for i in v.split(",") if i.strip()]
+        return [str(i) for i in v]
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
@@ -124,6 +164,21 @@ class Settings(BaseSettings):
                 "AUTH_COOKIE_SAMESITE='none' requires AUTH_COOKIE_SECURE=true (browsers refuse it otherwise)."
             )
 
+        if self.LTI_ISSUER:
+            self.LTI_ISSUER = self.LTI_ISSUER.rstrip("/")
+            self.LTI_AUTH_LOGIN_URL = self.LTI_AUTH_LOGIN_URL or f"{self.LTI_ISSUER}/mod/lti/auth.php"
+            self.LTI_AUTH_TOKEN_URL = self.LTI_AUTH_TOKEN_URL or f"{self.LTI_ISSUER}/mod/lti/token.php"
+            self.LTI_PLATFORM_JWKS_URL = self.LTI_PLATFORM_JWKS_URL or f"{self.LTI_ISSUER}/mod/lti/certs.php"
+        if self.LTI_PRIVATE_KEY_PATH is None:
+            self.LTI_PRIVATE_KEY_PATH = self.DATA_DIR / "lti" / "tool_private_key.pem"
+        self.FRONTEND_URL = self.FRONTEND_URL.rstrip("/")
+        self.LTI_TOOL_BASE_URL = self.LTI_TOOL_BASE_URL.rstrip("/")
+        if self.ENVIRONMENT == "production" and self.lti_enabled:
+            if not self.LTI_DEPLOYMENT_IDS:
+                raise ValueError("LTI_DEPLOYMENT_IDS must be set when the Moodle integration is enabled.")
+            if not self.LTI_TOOL_BASE_URL.startswith("https://"):
+                raise ValueError("LTI_TOOL_BASE_URL must be the backend's public https:// URL in production.")
+
         if self.ENVIRONMENT == "production" and self.DEMO_MODE:
             raise ValueError("DEMO_MODE cannot be enabled in production (it permits mock STT/LLM).")
 
@@ -149,6 +204,7 @@ def get_settings() -> Settings:
     # Ensure local data directories exist
     settings.DATA_DIR.mkdir(parents=True, exist_ok=True)
     settings.AUDIO_STORAGE_PATH.mkdir(parents=True, exist_ok=True)
+    settings.PROCTORING_STORAGE_PATH.mkdir(parents=True, exist_ok=True)
     settings.DOCUMENT_STORAGE_PATH.mkdir(parents=True, exist_ok=True)
     settings.CHROMA_PERSIST_PATH.mkdir(parents=True, exist_ok=True)
     return settings

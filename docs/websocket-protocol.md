@@ -64,7 +64,7 @@ The client then sends `ready` to receive the next (or still-unanswered) question
 | `audio_chunk` | `{turn_id, chunk_index, audio_b64}` | Appends base64 audio (browser WebM/Opus from `MediaRecorder`) to the turn's buffer. |
 | `speech_end` | `{turn_id, duration_ms?}` | Answer finished: server transcribes, grades and analyses it. Sent only after the recorder has flushed its final chunk. |
 | `repeat_question` | `{turn_id}` | Replays the question. **One repeat per turn.** |
-| `end_session` | `{}` | Ends the viva early; server finalises the report. |
+| `end_session` | `{}` | Ends the viva early; server finalises the report and replies with the same student-safe `session_complete` summary as a normal finish (no authenticity analysis). |
 | `ping` | `{timestamp}` | Heartbeat (client sends every 20 s); server answers `pong`. |
 
 **Backpressure / limits:** the audio buffer for a turn is capped at **9.6 MB**;
@@ -135,6 +135,7 @@ The full report with the authenticity analysis is stored on the session for teac
 | `INVALID_AUDIO_ENCODING` | `audio_b64` is not valid base64 |
 | `AUDIO_BUFFER_OVERFLOW` | Turn audio exceeded 9.6 MB |
 | `INVALID_TURN` | Missing `turn_id`, or the turn does not belong to this session |
+| `TURN_ALREADY_ANSWERED` | `speech_end` for a question that is already graded (its score cannot be replaced) |
 | `EMPTY_AUDIO` | `speech_end` arrived with no audio buffered |
 | `STT_FAILED` | Transcription failed (details are in the server log) |
 | `REPEAT_LIMIT_EXCEEDED` | Second repeat requested for the same turn |

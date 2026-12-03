@@ -12,6 +12,9 @@ ENV VITE_API_URL=$VITE_API_URL VITE_WS_URL=$VITE_WS_URL VITE_DEMO_MODE=$VITE_DEM
 RUN npm run build
 
 FROM nginx:1.27-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# The image runs envsubst on templates at start-up, replacing only variables set in the environment
+# (nginx's own $uri is left alone). Set FRAME_ANCESTORS to "'self' https://<your Moodle>" in production.
+ENV FRAME_ANCESTORS="'self'"
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 EXPOSE 3000

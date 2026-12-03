@@ -7,6 +7,7 @@ and realistic completed viva voce sessions (authentic vs. note-reading) with aud
 import asyncio
 import io
 import wave
+from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
 
@@ -15,10 +16,12 @@ from app.core.database import async_session_factory, init_db
 from app.core.security import get_password_hash
 from app.models.audit import AuditLog, ScoreOverride
 from app.models.document import Document, IngestionStatus
+from app.models.proctoring import ProctorEvent
 from app.models.session import AuthenticityLikelihood, SessionStatus, VivaSession
 from app.models.subject import Subject
 from app.models.turn import Turn
 from app.models.user import User, UserRole
+from app.services.proctoring import severity_for, summarize
 from app.services.rag import get_rag_store
 
 
@@ -360,6 +363,36 @@ Virtual memory decouples the programmer's view of memory from physical RAM. The 
             print(f"  [+] Seeded Scripted Viva Session: {student_robert.full_name} (Score: 6.2, Flag: HIGH risk)")
         else:
             print(f"  [*] Existing Session for {student_robert.full_name}")
+
+        # Proctoring timelines (advisory): a clean viva, and one with moments worth checking.
+        DemoEvent = Tuple[str, int, Optional[int], Optional[Dict[str, Any]]]
+        demo_proctoring: Dict[str, List[DemoEvent]] = {
+            sess1.id: [("started", 0, None, {"camera": True, "fullscreen": True})],
+            sess2.id: [
+                ("started", 0, None, {"camera": True, "fullscreen": True}),
+                ("looking_away", 48_000, 9_000, {"direction": "down"}),
+                ("tab_hidden", 95_000, 14_000, None),
+                ("looking_away", 131_000, 22_000, {"direction": "down"}),
+                ("multiple_faces", 188_000, 5_000, {"faces": 2}),
+            ],
+        }
+        for sess in (sess1, sess2):
+            if sess.proctoring_started_at is None:
+                events = [
+                    ProctorEvent(
+                        session_id=sess.id,
+                        kind=kind,
+                        severity=severity_for(kind, duration),
+                        offset_ms=offset,
+                        duration_ms=duration,
+                        detail=detail,
+                    )
+                    for kind, offset, duration, detail in demo_proctoring[sess.id]
+                ]
+                db.add_all(events)
+                sess.proctoring_started_at = sess.created_at
+                sess.proctoring_concern, sess.proctoring_reasons = summarize(events)
+        print("  [+] Seeded proctoring timelines")
 
         await db.commit()
 

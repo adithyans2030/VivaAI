@@ -28,7 +28,7 @@ export default function Button({
 
   const variants: Record<string, string> = {
     primary: [
-      "text-[var(--bg-base)] relative overflow-hidden",
+      "text-[var(--accent-contrast)] relative overflow-hidden",
       "before:absolute before:inset-0 before:opacity-0 before:transition-opacity before:duration-200 hover:before:opacity-100 before:bg-white/10",
     ].join(" "),
     secondary:
@@ -44,8 +44,8 @@ export default function Button({
   const primaryStyle =
     variant === "primary"
       ? {
-          background: "linear-gradient(135deg, var(--accent-1), var(--accent-2))",
-          boxShadow: "0 0 20px rgba(74, 158, 255, 0.35), 0 2px 8px rgba(0,0,0,0.3)",
+          background: "var(--logo-bg)",
+          boxShadow: "0 2px 12px var(--glow-blue)",
         }
       : {};
 

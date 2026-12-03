@@ -26,7 +26,7 @@ const demoCards = [
     password: "TeacherPass123!",
     icon: LayoutDashboard,
     color: "var(--accent-1)",
-    glow: "rgba(74, 158, 255, 0.15)",
+    glow: "var(--glow-blue)",
     description: "Review sessions, override grades, upload syllabus",
   },
   {
@@ -36,7 +36,7 @@ const demoCards = [
     password: "StudentPass123!",
     icon: Mic,
     color: "var(--accent-2)",
-    glow: "rgba(59, 240, 170, 0.15)",
+    glow: "var(--glow-green)",
     description: "Start a voice viva, hear your feedback",
   },
 ];
@@ -79,7 +79,7 @@ export default function LoginPage() {
       <div
         className="force-dark hidden lg:flex w-[45%] relative flex-col justify-between p-14 overflow-hidden text-[var(--text-primary)]"
         style={{
-          background: "linear-gradient(145deg, #070d14 0%, #0c1420 60%, #111e2d 100%)",
+          background: "linear-gradient(145deg, var(--bg-base) 0%, var(--bg-surface) 60%, var(--bg-card) 100%)",
           borderRight: "1px solid var(--border-subtle)",
         }}
       >
@@ -165,8 +165,8 @@ export default function LoginPage() {
               <div
                 className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0"
                 style={{
-                  background: "rgba(74, 158, 255, 0.08)",
-                  border: "1px solid rgba(74, 158, 255, 0.15)",
+                  background: "var(--glow-blue)",
+                  border: "1px solid var(--border-default)",
                 }}
               >
                 <Icon className="w-3.5 h-3.5" style={{ color: "var(--accent-1)" }} />
@@ -316,7 +316,7 @@ export default function LoginPage() {
           <div
             className="flex items-start gap-3 p-3.5 rounded-xl"
             style={{
-              background: "rgba(74, 158, 255, 0.04)",
+              background: "var(--bg-card-subtle)",
               border: "1px solid var(--border-subtle)",
             }}
           >

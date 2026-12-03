@@ -1,0 +1,190 @@
+"""Proctoring events: the student's browser reports them, teachers review them.
+
+Face detection runs in the student's browser, so no video reaches the server: only events, and a
+small JPEG snapshot at camera-flagged moments. The summary is advisory and teacher-only, like the
+authenticity analysis; students see live warnings during the viva but never the summary.
+"""
+
+import asyncio
+import base64
+import binascii
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import FileResponse
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import ensure_session_access, get_current_user
+from app.core.config import settings
+from app.core.database import get_db
+from app.models.proctoring import ProctorEvent
+from app.models.session import SessionStatus, VivaSession
+from app.models.user import User, UserRole
+from app.schemas.proctoring import (
+    MAX_SNAPSHOT_BYTES,
+    ProctorBatchResult,
+    ProctorEventBatch,
+    ProctorEventOut,
+    ProctoringReport,
+)
+from app.services.proctoring import SNAPSHOT_KINDS, severity_for, summarize
+
+router = APIRouter(prefix="/sessions", tags=["proctoring"])
+
+MAX_EVENTS_PER_SESSION = 400
+MAX_SNAPSHOTS_PER_SESSION = 40
+# Events still queued in the browser when the viva ends may arrive a little later.
+LATE_EVENT_GRACE = timedelta(minutes=10)
+JPEG_MAGIC = b"\xff\xd8\xff"
+
+
+async def _load_session(db: AsyncSession, session_id: str) -> VivaSession:
+    session = (await db.execute(select(VivaSession).where(VivaSession.id == session_id))).scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Session with id '{session_id}' not found")
+    return session
+
+
+def _aware(dt: datetime) -> datetime:
+    """SQLite returns naive datetimes; they are stored in UTC."""
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _decode_snapshot(b64: str) -> bytes:
+    try:
+        data = base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Snapshot is not valid base64")
+    if len(data) > MAX_SNAPSHOT_BYTES or not data.startswith(JPEG_MAGIC):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Snapshot must be a JPEG under 200 KB"
+        )
+    return data
+
+
+def _write_file(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+@router.post("/{session_id}/proctoring/events", response_model=ProctorBatchResult)
+async def record_proctor_events(
+    session_id: str,
+    batch: ProctorEventBatch,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> ProctorBatchResult:
+    """Store events from the student's own viva. Only the student taking the viva may report them."""
+    session = await _load_session(db, session_id)
+    if current_user.role != UserRole.STUDENT or session.student_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only the student taking this viva can report events"
+        )
+    if session.status == SessionStatus.CANCELLED or (
+        session.status == SessionStatus.COMPLETED
+        and datetime.now(timezone.utc) - _aware(session.updated_at) > LATE_EVENT_GRACE
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This viva is no longer running")
+
+    # Decode every snapshot first so one malformed image rejects the batch before anything is stored.
+    snapshots = [_decode_snapshot(e.snapshot_b64) if e.snapshot_b64 else None for e in batch.events]
+
+    stored, with_snapshot = (
+        await db.execute(
+            select(func.count(ProctorEvent.id), func.count(ProctorEvent.snapshot_path)).where(
+                ProctorEvent.session_id == session_id
+            )
+        )
+    ).one()
+    room = max(0, MAX_EVENTS_PER_SESSION - stored)
+    snapshot_room = max(0, MAX_SNAPSHOTS_PER_SESSION - with_snapshot)
+
+    accepted = 0
+    for event_in, image in zip(batch.events[:room], snapshots[:room]):
+        event = ProctorEvent(
+            session_id=session_id,
+            kind=event_in.kind,
+            severity=severity_for(event_in.kind, event_in.duration_ms),
+            offset_ms=event_in.offset_ms,
+            duration_ms=event_in.duration_ms,
+            detail=event_in.detail,
+        )
+        db.add(event)
+        await db.flush()  # assigns the id used as the snapshot's file name
+        if image is not None and event_in.kind in SNAPSHOT_KINDS and snapshot_room > 0:
+            relative = f"{session_id}/{event.id}.jpg"
+            await asyncio.to_thread(_write_file, settings.PROCTORING_STORAGE_PATH / relative, image)
+            event.snapshot_path = relative
+            snapshot_room -= 1
+        if event_in.kind == "started" and session.proctoring_started_at is None:
+            session.proctoring_started_at = datetime.now(timezone.utc)
+        accepted += 1
+
+    if accepted:
+        await db.flush()
+        all_events = (
+            (await db.execute(select(ProctorEvent).where(ProctorEvent.session_id == session_id))).scalars().all()
+        )
+        session.proctoring_concern, session.proctoring_reasons = summarize(all_events)
+        await db.flush()
+    return ProctorBatchResult(accepted=accepted)
+
+
+async def _teacher_session(db: AsyncSession, user: User, session_id: str) -> VivaSession:
+    session = await _load_session(db, session_id)
+    if user.role == UserRole.STUDENT:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Proctoring results are for teachers")
+    await ensure_session_access(db, user, session)
+    return session
+
+
+@router.get("/{session_id}/proctoring", response_model=ProctoringReport)
+async def get_proctoring_report(
+    session_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> ProctoringReport:
+    """Advisory summary and event timeline for a viva (teacher who owns the subject, or admin)."""
+    session = await _teacher_session(db, current_user, session_id)
+    events = (
+        (
+            await db.execute(
+                select(ProctorEvent)
+                .where(ProctorEvent.session_id == session_id)
+                .order_by(ProctorEvent.offset_ms, ProctorEvent.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return ProctoringReport(
+        session_id=session.id,
+        started_at=session.proctoring_started_at,
+        concern=session.proctoring_concern,
+        reasons=session.proctoring_reasons or [],
+        events=[
+            ProctorEventOut.model_validate(e).model_copy(update={"has_snapshot": bool(e.snapshot_path)}) for e in events
+        ],
+    )
+
+
+@router.get("/{session_id}/proctoring/events/{event_id}/snapshot")
+async def get_proctor_snapshot(
+    session_id: str,
+    event_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> FileResponse:
+    """The snapshot taken when an event was flagged."""
+    await _teacher_session(db, current_user, session_id)
+    event = (
+        await db.execute(select(ProctorEvent).where(ProctorEvent.id == event_id, ProctorEvent.session_id == session_id))
+    ).scalar_one_or_none()
+    root = settings.PROCTORING_STORAGE_PATH.resolve()
+    path = (root / event.snapshot_path).resolve() if event and event.snapshot_path else None
+    if path is None or root not in path.parents or not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No snapshot for this event")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})

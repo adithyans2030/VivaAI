@@ -291,6 +291,10 @@ class VivaSessionOrchestrator:
         session.final_report = final_report
 
         await db.commit()
+        if session.lti_resource_link_id:
+            from app.services.lti import schedule_grade_sync
+
+            schedule_grade_sync(session.id)
         return final_report
 
     async def get_recovery_state(

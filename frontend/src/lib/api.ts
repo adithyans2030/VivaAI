@@ -103,12 +103,90 @@ export interface VivaSession {
   overall_authenticity_confidence?: number;
   overall_authenticity_reasons?: string[];
   teacher_notes?: string;
+  /** Advisory proctoring summary (teacher-only; null when proctoring never ran for this viva). */
+  proctoring_started_at?: string | null;
+  proctoring_concern?: ProctorConcern | null;
+  proctoring_reasons?: string[] | null;
+  /** Set when the viva was started from a Moodle activity; its score goes to that activity's gradebook. */
+  lti_resource_link_id?: string | null;
+  lti_grade_synced_at?: string | null;
+  lti_grade_error?: string | null;
   created_at: string;
   turns?: Turn[];
   student_name?: string;
   student_register_number?: string | null;
   subject_name?: string;
   subject_code?: string;
+}
+
+export type ProctorConcern = "none" | "low" | "medium" | "high";
+export type ProctorKind =
+  | "started"
+  | "camera_unavailable"
+  | "no_face"
+  | "multiple_faces"
+  | "looking_away"
+  | "tab_hidden"
+  | "window_blur"
+  | "fullscreen_exit"
+  | "copy_paste"
+  | "extended_display";
+
+/** What the student's browser reports. Snapshots are JPEG base64 without the data: prefix. */
+export interface ProctorEventIn {
+  kind: ProctorKind;
+  offset_ms: number;
+  duration_ms?: number;
+  detail?: Record<string, string | number | boolean>;
+  snapshot_b64?: string;
+}
+
+export interface ProctorEvent {
+  id: string;
+  kind: ProctorKind;
+  severity: ProctorConcern;
+  offset_ms: number;
+  duration_ms: number | null;
+  detail: Record<string, string | number | boolean> | null;
+  has_snapshot: boolean;
+  created_at: string;
+}
+
+export interface ProctoringReport {
+  session_id: string;
+  started_at: string | null;
+  concern: ProctorConcern | null;
+  reasons: string[];
+  events: ProctorEvent[];
+  disclaimer: string;
+}
+
+/** The Moodle activity a browser was launched from (see /lti/setup). */
+export interface LtiLaunchInfo {
+  id: string;
+  kind: "resource" | "deep_link";
+  /** Teacher account in VivaIQ and Instructor in the Moodle course. */
+  can_manage: boolean;
+  activity_title: string | null;
+  context_title: string | null;
+  subject: { id: string; name: string; code: string } | null;
+}
+
+export interface GradeSyncResult {
+  session_id: string;
+  synced_at: string | null;
+  error: string | null;
+}
+
+/** A request the server answered with an error status (network failures throw a plain TypeError). */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
 }
 
 /** FastAPI returns `detail` as a string, or as a list of validation errors for 422s. */
@@ -224,7 +302,7 @@ class ApiClient {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
-      throw new Error(formatErrorDetail(errorData) || `Request failed (${response.status})`);
+      throw new ApiError(formatErrorDetail(errorData) || `Request failed (${response.status})`, response.status);
     }
 
     if (response.status === 204) {
@@ -332,11 +410,37 @@ class ApiClient {
   }
 
   // Sessions
-  async createSession(subjectId: string): Promise<VivaSession> {
+  /** `ltiLaunchId`: the Moodle launch the viva was opened from, so its score reaches the Moodle gradebook. */
+  async createSession(subjectId: string, ltiLaunchId?: string | null): Promise<VivaSession> {
     return this.request<VivaSession>("/sessions", {
+      method: "POST",
+      body: JSON.stringify({ subject_id: subjectId, lti_launch_id: ltiLaunchId || null }),
+    });
+  }
+
+  // Moodle (LTI 1.3)
+  async getLtiLaunch(launchId: string): Promise<LtiLaunchInfo> {
+    return this.request<LtiLaunchInfo>(`/lti/launches/${encodeURIComponent(launchId)}`);
+  }
+
+  /** Choose which subject a Moodle activity examines. */
+  async setLtiActivitySubject(launchId: string, subjectId: string): Promise<LtiLaunchInfo> {
+    return this.request<LtiLaunchInfo>(`/lti/launches/${encodeURIComponent(launchId)}/subject`, {
       method: "POST",
       body: JSON.stringify({ subject_id: subjectId }),
     });
+  }
+
+  /** Moodle "Select content": returns the signed reply the browser must post back to Moodle. */
+  async createLtiDeepLink(launchId: string, subjectId: string): Promise<{ return_url: string; jwt: string }> {
+    return this.request(`/lti/launches/${encodeURIComponent(launchId)}/deep-link`, {
+      method: "POST",
+      body: JSON.stringify({ subject_id: subjectId }),
+    });
+  }
+
+  async sendGradeToMoodle(sessionId: string): Promise<GradeSyncResult> {
+    return this.request<GradeSyncResult>(`/lti/sessions/${sessionId}/grade`, { method: "POST" });
   }
 
   async recordConsent(sessionId: string, consent: boolean): Promise<VivaSession> {
@@ -344,6 +448,23 @@ class ApiClient {
       method: "POST",
       body: JSON.stringify({ recording_consent: consent }),
     });
+  }
+
+  /** `keepalive` lets the last events reach the server while the page is closing (body must stay under 64 KB). */
+  async reportProctorEvents(sessionId: string, events: ProctorEventIn[], keepalive = false): Promise<{ accepted: number }> {
+    return this.request(`/sessions/${sessionId}/proctoring/events`, {
+      method: "POST",
+      body: JSON.stringify({ events }),
+      keepalive,
+    });
+  }
+
+  async getProctoring(sessionId: string): Promise<ProctoringReport> {
+    return this.request<ProctoringReport>(`/sessions/${sessionId}/proctoring`);
+  }
+
+  async getProctorSnapshot(sessionId: string, eventId: string): Promise<Blob> {
+    return this.fetchBlob(`/sessions/${sessionId}/proctoring/events/${eventId}/snapshot`);
   }
 
   async listSessions(params: { subject_id?: string; student_id?: string; status_filter?: string } = {}): Promise<VivaSession[]> {

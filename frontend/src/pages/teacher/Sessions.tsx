@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, Subject, VivaSession } from "@/lib/api";
 import Button from "@/components/ui/Button";
-import { ErrorBanner, FlagBadge, PageHeader, StatusBadge, card, fieldClass } from "@/components/teacher/shared";
+import { ErrorBanner, FlagBadge, PageHeader, ProctorBadge, StatusBadge, card, fieldClass } from "@/components/teacher/shared";
 import { errorText, formatDateTime, formatScore, isFinished, needsReview, studentLabel } from "@/lib/teacher";
 import { ChevronRight, RefreshCw, Search, X } from "lucide-react";
 
@@ -25,7 +25,9 @@ export default function TeacherSessionsPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [query, setQuery] = useState("");
-  const [subjectId, setSubjectId] = useState("all");
+  // Moodle launches open the page on their activity's subject.
+  const [subjectId, setSubjectId] = useState(() => searchParams.get("subject") ?? "all");
+  const ltiLaunchId = searchParams.get("lti_launch");
   // Completed vivas are what teachers review; unfinished attempts are one click away.
   const urlFilter = searchParams.get("filter");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(isStatusFilter(urlFilter) ? urlFilter : "completed");
@@ -106,6 +108,20 @@ export default function TeacherSessionsPage() {
       />
 
       {loadError && <ErrorBanner message={loadError} />}
+
+      {ltiLaunchId && (
+        <div className={`${card} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm`}>
+          <span className="text-[var(--text-secondary)]">
+            Opened from Moodle. Showing vivas for this activity&rsquo;s subject; scores are sent to its Moodle gradebook.
+          </span>
+          <Link
+            to={`/lti/setup?launch=${encodeURIComponent(ltiLaunchId)}`}
+            className="text-xs font-semibold text-[var(--accent-primary)] hover:underline whitespace-nowrap"
+          >
+            Change subject
+          </Link>
+        </div>
+      )}
 
       {/* Filters */}
       <div className={`${card} p-4 space-y-3`}>
@@ -204,14 +220,16 @@ export default function TeacherSessionsPage() {
                       {formatDateTime(s.created_at)}
                     </span>
                   </div>
-                  <div className="flex sm:hidden gap-1.5 mt-1.5">
+                  <div className="flex flex-wrap sm:hidden gap-1.5 mt-1.5">
                     <StatusBadge status={s.status} />
                     <FlagBadge session={s} />
+                    <ProctorBadge session={s} />
                   </div>
                 </div>
-                <div className="hidden sm:flex items-center gap-2">
+                <div className="hidden sm:flex flex-wrap justify-end items-center gap-2">
                   <StatusBadge status={s.status} />
                   <FlagBadge session={s} />
+                  <ProctorBadge session={s} />
                 </div>
                 <div className="w-14 text-right font-editorial text-lg text-[var(--text-primary)]">
                   {isFinished(s) ? formatScore(s.total_score) : "—"}

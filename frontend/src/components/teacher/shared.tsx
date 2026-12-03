@@ -32,6 +32,25 @@ export function FlagBadge({ session }: { session: Pick<VivaSession, "status" | "
   return <span className={`${pill} ${tone[t]}`}>{level} flag</span>;
 }
 
+/** Advisory proctoring summary. Vivas from before proctoring (or where it never started) say so neutrally. */
+export function ProctorBadge({
+  session,
+}: {
+  session: Pick<VivaSession, "status" | "proctoring_started_at" | "proctoring_concern">;
+}) {
+  if (!session.proctoring_started_at) {
+    return isFinished(session) ? <span className={`${pill} ${tone.neutral}`}>Not proctored</span> : null;
+  }
+  const map: Record<string, [string, keyof typeof tone]> = {
+    none: ["Proctoring OK", "good"],
+    low: ["Proctoring: minor", "neutral"],
+    medium: ["Proctoring: check", "warn"],
+    high: ["Proctoring: high", "bad"],
+  };
+  const [label, t] = map[session.proctoring_concern ?? "none"] ?? map.none;
+  return <span className={`${pill} ${tone[t]}`}>{label}</span>;
+}
+
 export function ErrorBanner({ message, onDismiss }: { message: string; onDismiss?: () => void }) {
   return (
     <div

@@ -1,5 +1,6 @@
 """Subject management routes."""
 
+import shutil
 from pathlib import Path
 from typing import Annotated, List
 
@@ -9,14 +10,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_current_user, require_role
+from app.core.config import settings
 from app.core.database import get_db
 from app.models.document import Document
+from app.models.session import VivaSession
 from app.models.subject import Subject
 from app.models.user import User, UserRole
 from app.schemas.subject import SubjectCreate, SubjectDetailResponse, SubjectResponse, SubjectUpdate
 from app.services.rag import get_rag_store
 
 router = APIRouter(prefix="/subjects", tags=["subjects"])
+
+
+async def _ensure_code_free(db: AsyncSession, code: str) -> None:
+    """Codes are stored upper-case, so the check must compare the upper-cased code."""
+    if (await db.execute(select(Subject.id).where(Subject.code == code))).first():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Subject code '{code}' already exists",
+        )
 
 
 @router.get("", response_model=List[SubjectResponse])
@@ -51,18 +63,12 @@ async def create_subject(
     teacher: Annotated[User, Depends(require_role([UserRole.TEACHER, UserRole.ADMIN]))],
 ) -> Subject:
     """Create a new subject (Teacher/Admin only)."""
-    # Check if code is unique
-    stmt = select(Subject).where(Subject.code == subject_in.code)
-    existing = (await db.execute(stmt)).scalar_one_or_none()
-    if existing:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Subject code '{subject_in.code}' already exists",
-        )
+    code = subject_in.code.strip().upper()
+    await _ensure_code_free(db, code)
 
     subject = Subject(
         name=subject_in.name,
-        code=subject_in.code.upper(),
+        code=code,
         description=subject_in.description,
         teacher_id=teacher.id,
     )
@@ -113,7 +119,10 @@ async def update_subject(
     if subject_in.name is not None:
         subject.name = subject_in.name
     if subject_in.code is not None:
-        subject.code = subject_in.code.upper()
+        code = subject_in.code.strip().upper()
+        if code != subject.code:
+            await _ensure_code_free(db, code)
+        subject.code = code
     if subject_in.description is not None:
         subject.description = subject_in.description
 
@@ -148,6 +157,12 @@ async def delete_subject(
     for doc in docs:
         await rag.delete_document(subject_id, doc.id)
         Path(doc.file_path).unlink(missing_ok=True)
+
+    # The cascade also deletes the subject's vivas: remove their recordings and snapshots too.
+    session_ids = (await db.execute(select(VivaSession.id).where(VivaSession.subject_id == subject_id))).scalars().all()
+    for sid in session_ids:
+        for media_dir in (settings.AUDIO_STORAGE_PATH / sid, settings.PROCTORING_STORAGE_PATH / sid):
+            shutil.rmtree(media_dir, ignore_errors=True)
 
     await db.delete(subject)
     await db.flush()

@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
+import { useNavigate, useSearchParams } from "react-router";
 import { api, Subject, VivaSession, Turn } from "@/lib/api";
 import { QuestionPayload, VivaWebSocketClient } from "@/lib/ws";
 import { AudioStreamRecorder } from "@/lib/audio-recorder";
 import AudioOrb, { ExaminerState } from "@/components/AudioOrb";
 import MicCheckModal from "@/components/MicCheckModal";
 import StudentHome from "@/components/student/StudentHome";
+import { FullscreenBanner, ProctorPreview, ProctorToast } from "@/components/student/ProctorOverlay";
+import { ProctorSession, enterFullscreen, type ProctorStatus, type ProctorWarning } from "@/lib/proctor/session";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import { ArrowLeft, ArrowRight, BookOpen, FileText, Mic, RotateCcw } from "lucide-react";
@@ -60,6 +62,11 @@ function EvaluationTimer({ since }: { since: number }) {
 
 export default function StudentVivaPage() {
   const navigate = useNavigate();
+  // Opened from a Moodle activity: that activity's subject only, and its score goes back to Moodle.
+  const [searchParams] = useSearchParams();
+  const ltiLaunchId = searchParams.get("lti_launch");
+  const ltiSubjectId = ltiLaunchId ? searchParams.get("subject") : null;
+  const ltiPromptedRef = useRef(false);
   // Catalog & Session state
   const [subjects, setSubjects] = useState<Subject[] | null>(null); // null = still loading
   const [selectedSubject, setSelectedSubject] = useState<Subject | null>(null);
@@ -79,6 +86,13 @@ export default function StudentVivaPage() {
   const [currentQuestion, setCurrentQuestion] = useState<QuestionPayload | null>(null);
   const [evaluatingSince, setEvaluatingSince] = useState<number | null>(null);
   const [captionsNote, setCaptionsNote] = useState<string | null>(null);
+
+  // Proctoring (camera + browser checks); warnings are reminders for the student, events go to the teacher.
+  const [proctorStatus, setProctorStatus] = useState<ProctorStatus | null>(null);
+  const [proctorWarning, setProctorWarning] = useState<ProctorWarning | null>(null);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const proctorRef = useRef<ProctorSession | null>(null);
+  const dismissWarning = useCallback(() => setProctorWarning(null), []);
 
   // WebSocket callbacks live for the whole session, so they read these refs rather than
   // render-time state (which would be frozen at the moment the socket was created).
@@ -105,10 +119,26 @@ export default function StudentVivaPage() {
   const loadSubjects = useCallback(async () => {
     setFetchError(null);
     try {
-      setSubjects(await api.listSubjects());
+      const list = await api.listSubjects();
+      const fromMoodle = ltiSubjectId ? list.filter((s) => s.id === ltiSubjectId) : [];
+      setSubjects(ltiSubjectId && fromMoodle.length ? fromMoodle : list);
+      // Coming from Moodle the student wants exactly this viva: open its consent dialog once.
+      if (fromMoodle.length && !ltiPromptedRef.current) {
+        ltiPromptedRef.current = true;
+        setSelectedSubject(fromMoodle[0]);
+        setIsMicModalOpen(true);
+      }
     } catch (err) {
       setFetchError(errorMessage(err, "Unable to connect to VivaIQ server. Please ensure the backend is running."));
     }
+  }, [ltiSubjectId]);
+
+  /** Stop the camera and checks, send the last events, and leave full screen. */
+  const stopProctoring = useCallback(() => {
+    const proctor = proctorRef.current;
+    proctorRef.current = null;
+    void proctor?.stop();
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -116,6 +146,7 @@ export default function StudentVivaPage() {
     const timer = setTimeout(() => void loadSubjects(), 0);
     return () => {
       clearTimeout(timer);
+      stopProctoring();
       wsClientRef.current?.disconnect();
       void recorderRef.current?.stop();
       recognitionRef.current?.stop();
@@ -123,7 +154,28 @@ export default function StudentVivaPage() {
       if ("speechSynthesis" in window) window.speechSynthesis.cancel();
       if (speechWatchdogRef.current) clearTimeout(speechWatchdogRef.current);
     };
-  }, [loadSubjects]);
+  }, [loadSubjects, stopProctoring]);
+
+  // The viva is over (finished, or ended by the student): proctoring ends with it.
+  useEffect(() => {
+    if (examinerState === "completed") stopProctoring();
+  }, [examinerState, stopProctoring]);
+
+  /** Silence the examiner: no more speech, and no pending timer may reopen the mic for this question. */
+  const silenceExaminer = () => {
+    if (speechWatchdogRef.current) clearTimeout(speechWatchdogRef.current);
+    speechWatchdogRef.current = null;
+    if (utteranceRef.current) {
+      utteranceRef.current.onend = null;
+      utteranceRef.current.onerror = null;
+    }
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (playbackRef.current) {
+      playbackRef.current.onended = null;
+      playbackRef.current.pause();
+    }
+    listenedForQuestionRef.current = true;
+  };
 
   const stopListening = async () => {
     recognitionRef.current?.stop();
@@ -271,6 +323,8 @@ export default function StudentVivaPage() {
 
   // Start Real Exam Flow
   const handleProceedAfterConsent = async () => {
+    // Browsers only allow full screen from a click, so request it before anything is awaited.
+    enterFullscreen();
     setIsMicModalOpen(false);
     if (!selectedSubject) return;
 
@@ -279,10 +333,18 @@ export default function StudentVivaPage() {
 
     try {
       // 1. Create real session on backend
-      const sess = await api.createSession(selectedSubject.id);
+      const sess = await api.createSession(
+        selectedSubject.id,
+        selectedSubject.id === ltiSubjectId ? ltiLaunchId : null
+      );
       // 2. Record explicit student recording consent
       await api.recordConsent(sess.id, true);
       setSession(sess);
+
+      const proctor = new ProctorSession({ sessionId: sess.id, onWarning: setProctorWarning, onStatus: setProctorStatus });
+      proctorRef.current = proctor;
+      void proctor.stream.then(setCameraStream);
+      void proctor.start();
 
       // 3. Obtain short-lived, single-use WebSocket ticket (WS-2.3)
       const ticket = await api.getWsTicket(sess.id);
@@ -322,6 +384,7 @@ export default function StudentVivaPage() {
           ws.sendReady();
         },
         onSessionComplete: () => {
+          silenceExaminer();
           setExaminerState("completed");
           ws.disconnect();
         },
@@ -346,6 +409,7 @@ export default function StudentVivaPage() {
       wsClientRef.current = ws;
     } catch (err) {
       setIsInitializing(false);
+      stopProctoring();
       setLiveError(errorMessage(err, "Failed to start viva session. Please check connection and retry."));
     }
   };
@@ -359,9 +423,14 @@ export default function StudentVivaPage() {
 
   /** Leave the finished viva room and go back to the dashboard (which reloads the results). */
   const backToDashboard = () => {
+    silenceExaminer();
     wsClientRef.current?.disconnect();
     wsClientRef.current = null;
     void stopListening();
+    stopProctoring();
+    setCameraStream(null);
+    setProctorStatus(null);
+    setProctorWarning(null);
     questionRef.current = null;
     updateTranscript("");
     setSession(null);
@@ -434,6 +503,10 @@ export default function StudentVivaPage() {
                 Dismiss
               </Button>
             </div>
+          )}
+
+          {examinerState !== "completed" && proctorStatus && document.fullscreenEnabled && !proctorStatus.fullscreen && (
+            <FullscreenBanner />
           )}
 
           {/* Main Visual Arena & Spoken Output */}
@@ -533,6 +606,7 @@ export default function StudentVivaPage() {
                         variant="outline"
                         size="sm"
                         onClick={async () => {
+                          silenceExaminer();
                           await stopListening();
                           wsClientRef.current?.sendEndSession();
                           setExaminerState("completed");
@@ -581,6 +655,9 @@ export default function StudentVivaPage() {
           )}
         </div>
       )}
+
+      {session && examinerState !== "completed" && <ProctorPreview stream={cameraStream} status={proctorStatus} />}
+      <ProctorToast warning={examinerState === "completed" ? null : proctorWarning} onDismiss={dismissWarning} />
 
       {/* Microphone Check Modal */}
       <MicCheckModal

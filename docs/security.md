@@ -73,6 +73,7 @@ What VivaIQ does to protect accounts and student data, and the known gaps. Pair 
 |---|---|---|
 | Refresh rotation has no grace period | If a refresh is cut off by a navigation after the server rotated the token, the browser keeps the revoked cookie and the user must log in again (the client avoids needless rotations to make this rare) | Short reuse window for the previous refresh token if it shows up in practice |
 | Logout revokes the refresh token, not the current access token | A stolen access token stays valid until it expires (≤ 30 min) | Short expiry; add an access-token deny-list if needed |
+| Proctoring runs in the student's browser | A determined student can tamper with client-side checks (e.g. block the script or fake the camera). A viva where proctoring never started shows as "Not proctored" to the teacher; the voice-based authenticity checks run on the server regardless | Treat proctoring as a deterrent and a prompt for review, not proof; invigilated labs for high-stakes vivas |
 | No account lockout beyond the per-minute rate limit | Slow brute force is possible | Lockout/backoff per account |
 | Demo passwords are bundled when `VITE_DEMO_MODE=true` | Fine for a demo machine; never enable on a public deployment | Documented in `frontend/.env.example` |
 
