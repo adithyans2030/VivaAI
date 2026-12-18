@@ -21,6 +21,9 @@ def for_student(session: S) -> S:
         "teacher_notes": None,
         "proctoring_concern": None,
         "proctoring_reasons": None,
+        "proctoring_coverage": None,
+        # Without the mode the computed coverage level is empty too.
+        "proctoring_mode": None,
         "lti_grade_error": None,
     }
     if hasattr(session, "turns"):

@@ -3,9 +3,15 @@
  * focus, full screen, copy/paste and a second screen. Events go to the server in small batches;
  * a snapshot is attached only to camera events, so teachers can check a flag isn't a false alarm.
  *
- * Nothing here ends or changes the viva. The student gets a calm warning; the teacher gets the events.
+ * Every 15 s a heartbeat goes over the viva's WebSocket saying whether proctoring is actually working
+ * (camera, face detector, tab visible, frames analysed). The server measures coverage from these, so
+ * proctoring that stops or is blocked shows up for the teacher instead of looking like a clean viva.
+ *
+ * Nothing here ends the viva. The student gets a calm warning; the teacher gets the events. In a subject
+ * set to required proctoring the server holds back the next question until heartbeats show it working.
  */
 import { api, ApiError, type ProctorEventIn, type ProctorKind } from "@/lib/api";
+import type { ProctorHeartbeat } from "@/lib/ws";
 import { FaceRules, WARNING_TEXT, type ConditionEnd, type ConditionStart } from "./rules";
 
 export interface ProctorWarning {
@@ -26,6 +32,8 @@ interface Options {
   sessionId: string;
   onWarning?: (warning: ProctorWarning) => void;
   onStatus?: (status: ProctorStatus) => void;
+  /** Delivers heartbeats to the server (over the viva WebSocket). */
+  sendHeartbeat?: (heartbeat: ProctorHeartbeat) => void;
 }
 
 /** Must be called from a click handler (browsers refuse full screen otherwise). */
@@ -44,6 +52,10 @@ const SNAPSHOT_GAP_MS = 20_000; // per kind
 const BLUR_MIN_MS = 2000;
 const COPY_GAP_MS = 5000;
 const KEEPALIVE_BYTES = 60_000; // browsers cap keepalive bodies at 64 KB
+const HEARTBEAT_EVERY_MS = 15_000; // the server expects one at least every 40 s
+
+const newRunId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
 export class ProctorSession {
   readonly stream: Promise<MediaStream | null>;
@@ -60,6 +72,11 @@ export class ProctorSession {
   private cameraStream: MediaStream | null = null;
   private detectTimer: ReturnType<typeof setInterval> | null = null;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly runId = newRunId();
+  // Frames analysed since the last heartbeat, and those showing exactly one face
+  private frames = 0;
+  private faceFrames = 0;
   private flushing: Promise<void> | null = null;
   private hiddenAt: number | null = null;
   private blurAt: number | null = null;
@@ -110,10 +127,40 @@ export class ProctorSession {
     return data;
   }
 
+  /** Camera on, face detector running and the viva tab in front: what required mode waits for. */
+  get healthy(): boolean {
+    return this.status.camera === "on" && this.status.detector && document.visibilityState === "visible" && !this.stopped;
+  }
+
+  private sendHeartbeat() {
+    if (this.stopped || !this.opts.sendHeartbeat) return;
+    this.opts.sendHeartbeat({
+      run: this.runId,
+      offset_ms: this.now(),
+      camera: this.status.camera === "on",
+      detector: this.status.detector,
+      visible: document.visibilityState === "visible",
+      fullscreen: !!document.fullscreenElement,
+      frames: this.frames,
+      face_frames: this.faceFrames,
+    });
+    this.frames = 0;
+    this.faceFrames = 0;
+  }
+
+  /** Send a heartbeat now (e.g. the camera just came back while a question is held) and restart the cadence. */
+  heartbeatNow() {
+    if (this.stopped) return;
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.sendHeartbeat();
+    this.heartbeatTimer = setInterval(() => this.sendHeartbeat(), HEARTBEAT_EVERY_MS);
+  }
+
   /** Start the camera, the detector and the browser listeners. Resolves once running (camera or not). */
   async start(): Promise<void> {
     this.listenToBrowser();
     this.flushTimer = setInterval(() => void this.flush(), FLUSH_EVERY_MS);
+    this.heartbeatTimer = setInterval(() => this.sendHeartbeat(), HEARTBEAT_EVERY_MS);
     this.setStatus({ fullscreen: !!document.fullscreenElement });
 
     let camera = false;
@@ -154,6 +201,8 @@ export class ProctorSession {
               return;
             }
             if (!frame) return;
+            this.frames++;
+            if (frame.faces === 1) this.faceFrames++;
             if (frame.faces !== this.status.faces) this.setStatus({ faces: frame.faces });
             const { started, ended } = this.rules.observe(frame, this.now());
             started.forEach((s) => this.conditionStarted(s));
@@ -316,6 +365,7 @@ export class ProctorSession {
     this.stopped = true;
     if (this.detectTimer) clearInterval(this.detectTimer);
     if (this.flushTimer) clearInterval(this.flushTimer);
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
     this.rules.closeAll().forEach((e) => this.conditionEnded(e));
     if (this.hiddenAt !== null) {
       this.record({ kind: "tab_hidden", offset_ms: this.hiddenAt, duration_ms: this.now() - this.hiddenAt });

@@ -28,6 +28,9 @@ class Turn(Base):
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
     question_type: Mapped[str] = mapped_column(String(50), default="conceptual", nullable=False)
     topic: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    # Bloom's taxonomy level 1 (Remember) to 6 (Create). None for the warm-up, for a fallback
+    # question, and for turns from before levels existed.
+    bloom_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     source_references: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSON, nullable=True)
     # What a good answer covers, written by the examiner model; the grader marks against it.
     # Internal: never sent to the student.

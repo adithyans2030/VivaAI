@@ -9,10 +9,21 @@ export const isFinished = (s: Pick<VivaSession, "status">) => s.status === "comp
 export const proctoringFlagged = (s: Pick<VivaSession, "proctoring_concern">) =>
   s.proctoring_concern === "medium" || s.proctoring_concern === "high";
 
-/** Completed sessions with a medium/high advisory flag (voice or proctoring) are the ones worth a teacher's look. */
+/**
+ * Proctoring was on for this viva but didn't run for most of it (never started, stopped, camera off).
+ * Missing proctoring is not evidence of anything, but a teacher should know rather than read it as clean.
+ * The server applies the thresholds; older vivas (no mode) are never listed for this.
+ */
+export const proctoringIncomplete = (s: Pick<VivaSession, "proctoring_coverage_level">) =>
+  s.proctoring_coverage_level === "partial" || s.proctoring_coverage_level === "none";
+
+/** Completed sessions with a medium/high advisory flag, or incomplete proctoring, are the ones worth a teacher's look. */
 export const needsReview = (s: VivaSession) =>
   isFinished(s) &&
-  (s.overall_authenticity_likelihood === "medium" || s.overall_authenticity_likelihood === "high" || proctoringFlagged(s));
+  (s.overall_authenticity_likelihood === "medium" ||
+    s.overall_authenticity_likelihood === "high" ||
+    proctoringFlagged(s) ||
+    proctoringIncomplete(s));
 
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });

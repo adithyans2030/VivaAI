@@ -43,6 +43,7 @@ class TurnResponse(BaseModel):
     question_text: str
     question_type: str
     topic: str
+    bloom_level: Optional[int] = None
     source_references: Optional[List[Dict[str, Any]]] = None
     prompt_version: str
     student_audio_path: Optional[str] = None

@@ -109,12 +109,17 @@ Face detection runs in the student's browser; these endpoints carry events, neve
 
 | Method | Path | Auth | Notes |
 |---|---|---|---|
-| POST | `/sessions/{id}/proctoring/events` | the student taking the viva | `{"events": [{kind, offset_ms, duration_ms?, detail?, snapshot_b64?}]}`, 1-25 per call. `kind`: `started`, `camera_unavailable`, `no_face`, `multiple_faces`, `looking_away`, `tab_hidden`, `window_blur`, `fullscreen_exit`, `copy_paste`, `extended_display`. `snapshot_b64` is a JPEG ≤ 200 KB, kept only for `no_face`, `multiple_faces`, `looking_away`. Limits per viva: 400 events, 40 snapshots (extra events are not stored; `accepted` says how many were). 409 once the viva is cancelled or has been completed for more than 10 minutes. Returns only `{"accepted": n}`. |
-| GET | `/sessions/{id}/proctoring` | session access rule, **not students** | `{started_at, concern, reasons[], events[], disclaimer}`. `concern` is `none`/`low`/`medium`/`high` (advisory); `started_at` is null when proctoring never ran. Events carry a server-assigned `severity` and `has_snapshot`. |
+| POST | `/sessions/{id}/proctoring/events` | the student taking the viva | `{"events": [{kind, offset_ms, duration_ms?, detail?, snapshot_b64?}]}`, 1-25 per call. `kind`: `started`, `camera_unavailable`, `no_face`, `multiple_faces`, `looking_away`, `tab_hidden`, `window_blur`, `fullscreen_exit`, `copy_paste`, `extended_display`. `snapshot_b64` is a JPEG ≤ 200 KB, kept only for `no_face`, `multiple_faces`, `looking_away`. Limits per viva: 400 events, 40 snapshots, at most 5 `started` and 80 of any other kind. Events over a limit are not stored, but they are counted and raise the concern to at least medium; `accepted` says how many were stored. `unmonitored` is recorded by the server and rejected from clients (422). 409 once the viva is cancelled, has been completed for more than 10 minutes, or proctoring is off for it. Returns only `{"accepted": n}`. |
+| GET | `/sessions/{id}/proctoring` | session access rule, **not students** | `{mode, started_at, window_started_at, concern, coverage, coverage_level, face_visible, reasons[], events[], disclaimer}`. `concern` is `none`/`low`/`medium`/`high` (advisory, from behaviour); `coverage` (0..1) is the share of the viva, from the first question, during which healthy heartbeats arrived, and `coverage_level` is `full` (≥ 75%), `partial` (≥ 25%) or `none`. `started_at` is null when proctoring never ran. Events carry a server-assigned `severity`, `has_snapshot`, and `occurred_at` (server-clock estimate) and `turn_number` (the question open then). |
 | GET | `/sessions/{id}/proctoring/events/{event_id}/snapshot` | session access rule, **not students** | The JPEG (`Cache-Control: private, no-store`). 404 when there is none or retention deleted it. |
 
-Session responses include `proctoring_started_at`, `proctoring_concern` and `proctoring_reasons` for
-teachers (null for students). CSV and PDF exports include the proctoring concern and reasons.
+Session responses include `proctoring_mode`, `proctoring_started_at`, `proctoring_concern`,
+`proctoring_reasons`, `proctoring_coverage` and `proctoring_coverage_level` for teachers (concern, reasons,
+mode and coverage are null for students). CSV and PDF exports include the proctoring concern, coverage and reasons.
+
+Subjects carry `proctoring_mode`: `advisory` (default), `required` (opt-in: each new question waits for
+working proctoring) or `off`. Set it on `POST /subjects` or `PUT /subjects/{id}`; each viva keeps the mode
+it was created under.
 
 ## Reports (`/reports`)
 

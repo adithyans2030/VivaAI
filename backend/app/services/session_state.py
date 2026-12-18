@@ -15,6 +15,7 @@ from app.core.logging import logger
 from app.models.session import SessionStatus, VivaSession
 from app.models.turn import Turn
 from app.services.authenticity import AuthenticityReport, get_authenticity_analyzer
+from app.services.bloom import bloom_breakdown, level_label
 from app.services.examiner import ExaminerService, get_examiner_service
 from app.services.grader import GraderResult, GraderService, get_grader_service
 
@@ -84,6 +85,9 @@ class VivaSessionOrchestrator:
                 "topic": last_turn.topic,
                 # The probe digs into the same material, so the grader marks it against that.
                 "source_references": last_turn.source_references or [],
+                # The probe is pitched relative to the question it follows.
+                "bloom_level": last_turn.bloom_level,
+                "score": last_turn.score_0_10,
             }
 
         # Formulate next question adaptively
@@ -98,6 +102,9 @@ class VivaSessionOrchestrator:
             previous_question_types=[t.question_type for t in session.turns],
             previous_questions=[t.question_text for t in session.turns],
             used_sources=[ref for t in session.turns for ref in (t.source_references or [])],
+            bloom_history=[(t.bloom_level, t.score_0_10) for t in session.turns],
+            discipline=session.subject.school if session.subject else None,
+            program=session.subject.program if session.subject else "",
         )
 
         # Update session status
@@ -112,6 +119,7 @@ class VivaSessionOrchestrator:
             turn_number=next_turn_number,
             question_text=gen_q.question_text,
             question_type=gen_q.question_type,
+            bloom_level=gen_q.bloom_level,
             topic=gen_q.topic,
             source_references=gen_q.source_references,
             expected_key_points=gen_q.expected_key_points,
@@ -170,6 +178,8 @@ class VivaSessionOrchestrator:
             student_answer=student_transcript,
             expected_key_points=expected_points,
             retrieved_context=retrieved_context,
+            bloom_level=turn.bloom_level,
+            discipline=session.subject.school if session.subject else None,
         )
 
         if grade_res.security_flag:
@@ -282,11 +292,17 @@ class VivaSessionOrchestrator:
                 "is_advisory": True,
                 "disclaimer": "Advisory signal to support teacher judgment — not an automated accusation.",
             },
+            # Graded questions per Bloom's level, with the average score at each.
+            "bloom_breakdown": bloom_breakdown(
+                [(t.bloom_level, t.score_0_10) for t in session.turns if t.question_type != "warmup"]
+            ),
             "turn_summaries": [
                 {
                     "turn_number": t.turn_number,
                     "question_text": t.question_text,
                     "question_type": t.question_type,
+                    "bloom_level": t.bloom_level,
+                    "bloom_label": level_label(t.bloom_level),
                     "student_transcript": t.transcript,
                     "score_0_10": t.score_0_10,
                     "feedback": t.feedback,
@@ -296,6 +312,11 @@ class VivaSessionOrchestrator:
             ],
         }
         session.final_report = final_report
+
+        # Close the proctoring record: any unmonitored stretch up to now, and the final coverage.
+        from app.services.proctoring_monitor import finish_proctoring
+
+        await finish_proctoring(db, session)
 
         await db.commit()
         if session.lti_resource_link_id:

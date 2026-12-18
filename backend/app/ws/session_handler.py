@@ -6,6 +6,7 @@ import time
 from typing import Optional
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
@@ -15,7 +16,9 @@ from app.core.logging import logger
 from app.models.session import SessionStatus, VivaSession
 from app.models.turn import Turn
 from app.models.user import User
+from app.schemas.proctoring import ProctorHeartbeat
 from app.services.audio_conversion import transcode_to_wav
+from app.services.proctoring_monitor import handle_heartbeat, holds_next_question
 from app.services.session_state import get_viva_orchestrator
 from app.services.stt import get_stt_provider
 from app.services.student_view import completion_summary_for_student
@@ -25,6 +28,11 @@ from app.ws.connection_manager import manager
 router = APIRouter(tags=["websocket"])
 
 IDLE_TIMEOUT_SECONDS = 60.0
+
+PROCTORING_REQUIRED_MESSAGE = (
+    "This viva needs your camera and face check running before the next question. "
+    "Allow camera access and keep this tab open; the viva continues as soon as they are working."
+)
 
 
 async def authenticate_ws(websocket: WebSocket, session_id: str, ticket: Optional[str] = None) -> Optional[User]:
@@ -114,6 +122,15 @@ async def viva_session_websocket(
 
             if msg_type == "ping":
                 await websocket.send_json({"type": "pong", "payload": {"timestamp": int(time.time())}})
+
+            elif msg_type == "proctor_heartbeat":
+                try:
+                    heartbeat = ProctorHeartbeat.model_validate(payload)
+                except ValidationError:
+                    logger.warning(f"Ignored a malformed proctoring heartbeat in session {session_id}")
+                    continue
+                async with async_session_factory() as db:
+                    await handle_heartbeat(db, session_id, heartbeat)
 
             elif msg_type == "audio_chunk":
                 chunk_b64 = payload.get("audio_b64", "")
@@ -295,6 +312,18 @@ async def viva_session_websocket(
                 )
 
             elif msg_type in ("ready", "request_question"):
+                # Required proctoring (opt-in per subject): the next question waits until it is running.
+                async with async_session_factory() as db:
+                    held = await holds_next_question(db, session_id)
+                if held:
+                    await manager.send_json(
+                        session_id,
+                        {
+                            "type": "error",
+                            "payload": {"code": "PROCTORING_REQUIRED", "message": PROCTORING_REQUIRED_MESSAGE},
+                        },
+                    )
+                    continue
                 async with async_session_factory() as db:
                     active_turn, is_done = await orchestrator.get_or_create_next_question(db, session_id)
                     if is_done or not active_turn:

@@ -60,7 +60,8 @@ The client then sends `ready` to receive the next (or still-unanswered) question
 
 | Type | Payload | Effect |
 |---|---|---|
-| `ready` (alias `request_question`) | `{}` | Server sends the next question, or `session_complete` when the planned number of questions is reached. Sent on connect and after each `feedback`. |
+| `ready` (alias `request_question`) | `{}` | Server sends the next question, or `session_complete` when the planned number of questions is reached. Sent on connect and after each `feedback`. In a subject with **required** proctoring the server replies `PROCTORING_REQUIRED` instead of a question until a healthy `proctor_heartbeat` has arrived in the last 40 s (it never holds back the end of a viva). |
+| `proctor_heartbeat` | `{run, offset_ms, camera, detector, visible, fullscreen, frames, face_frames}` | Sent every 15 s while proctoring runs. `run` is random per page load; `offset_ms` is the proctoring clock (`performance.now()` since it started); `frames`/`face_frames` count frames analysed (and showing exactly one face) since the previous heartbeat. The server derives coverage and records `unmonitored` stretches from these (see `services/proctoring_monitor.py`). Malformed heartbeats are ignored; there is no reply. |
 | `audio_chunk` | `{turn_id, chunk_index, audio_b64}` | Appends base64 audio (browser WebM/Opus from `MediaRecorder`) to the turn's buffer. |
 | `speech_end` | `{turn_id, duration_ms?}` | Answer finished: server transcribes, grades and analyses it. Sent only after the recorder has flushed its final chunk. |
 | `repeat_question` | `{turn_id}` | Replays the question. **One repeat per turn.** |
@@ -140,6 +141,7 @@ The full report with the authenticity analysis is stored on the session for teac
 | `STT_FAILED` | Transcription failed (details are in the server log) |
 | `REPEAT_LIMIT_EXCEEDED` | Second repeat requested for the same turn |
 | `SESSION_NOT_FOUND` | Session deleted while connected |
+| `PROCTORING_REQUIRED` | Required proctoring: the next question waits until the camera and face check are reporting. Not a failure; the client retries `ready` once they work |
 | `WS_ERROR` | Unexpected server error; message is generic, details are logged server-side. Reconnect to resume. |
 
 ### `pong`

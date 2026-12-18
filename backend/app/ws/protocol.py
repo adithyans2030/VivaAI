@@ -7,7 +7,9 @@ from pydantic import BaseModel
 from app.services.stt import STTWord
 
 # Client Event Types
-ClientEventType = Literal["audio_chunk", "speech_end", "repeat_question", "end_session", "ping"]
+ClientEventType = Literal[
+    "audio_chunk", "speech_end", "repeat_question", "end_session", "ping", "ready", "proctor_heartbeat"
+]
 
 # Server Event Types
 ServerEventType = Literal[

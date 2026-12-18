@@ -1,9 +1,13 @@
 """AI Examiner service for question formulation and adaptive topic progression.
 
+Each question is asked at one level of Bloom's taxonomy (see app.services.bloom): the level climbs
+after a strong answer and drops after a weak one, and the subject's school decides how a question
+at that level is put (an IRAC fact pattern in Law, a vignette in Psychology, and so on).
+
 Questions are kept unpredictable on purpose, so students cannot memorise a fixed list:
 - each question starts from a randomly chosen, not yet used part of the subject's material;
-- the question type is drawn at random from those that suit the student's running score;
-- each prompt carries a randomly chosen framing (scenario, trade-off, prediction, ...);
+- the question type is drawn at random from those that suit the Bloom's level;
+- each prompt carries a randomly chosen framing that suits the level (scenario, trade-off, ...);
 - the examiner model runs at a high temperature (EXAMINER_TEMPERATURE);
 - the questions already asked go into the prompt, and a near-repeat is regenerated.
 Randomness comes from the operating system (SystemRandom) unless a seeded rng is injected.
@@ -17,33 +21,20 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from pydantic import BaseModel
 
 from app.core.logging import logger
+from app.services.bloom import (
+    ANGLES_BY_LEVEL,
+    BLOOM_LEVELS,
+    DROP_BELOW,
+    clamp_level,
+    get_discipline,
+    level_label,
+    next_level,
+)
 from app.services.llm import get_role_llm_provider
 from app.services.rag import RetrievedContext, SourceReference, get_rag_store
 
 PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
-DEFAULT_PROMPT_VERSION = "v2"
-
-# Question types that suit each performance band, with relative weights.
-TYPES_STRONG = {"application": 3, "why": 3, "what_if": 3, "compare_contrast": 2}
-TYPES_MIDDLE = {"conceptual": 3, "application": 3, "compare_contrast": 2, "why": 2, "what_if": 1}
-TYPES_STRUGGLING = {"conceptual": 4, "why": 2, "application": 1}
-
-# How the question is framed. Chosen at random per question; the type says what is tested,
-# the framing says how it is asked.
-QUESTION_ANGLES = [
-    "Frame it around a short, concrete real-world scenario the candidate has to reason about.",
-    "Ask the candidate to walk through a small worked example step by step.",
-    "Ask what would go wrong, or change, if one key assumption or condition did not hold.",
-    "Ask the candidate to explain the idea to a first-year student, without jargon.",
-    "Ask about a trade-off: what is gained, what is lost, and when each choice is right.",
-    "Ask the candidate to predict an outcome and justify the prediction.",
-    "Start from a common misconception and ask the candidate to correct it.",
-    "Ask how this idea connects to another concept from the same course material.",
-    "Ask the candidate to justify why this approach exists at all: what problem does it solve?",
-    "Ask the candidate to compare two closely related ideas from the material.",
-    "Pose a brief troubleshooting situation and ask how the candidate would diagnose it.",
-    "Ask for the reasoning behind one specific detail in the material, not a definition.",
-]
+DEFAULT_PROMPT_VERSION = "v3"
 
 PROBE_ANGLES = [
     "Ask the candidate to restate the idea in plain everyday words, with no textbook terms.",
@@ -98,6 +89,8 @@ class GeneratedQuestion(BaseModel):
     topic: str
     question_type: str
     question_text: str
+    # Bloom's level 1-6; None for the warm-up and for a fallback question asked when the model failed.
+    bloom_level: Optional[int] = None
     expected_key_points: List[str] = []
     source_references: List[Dict[str, Any]] = []
     prompt_version: str = f"{DEFAULT_PROMPT_VERSION}.0"
@@ -153,31 +146,39 @@ class ExaminerService:
     def determine_next_question_type(
         self,
         turn_number: int,
-        running_score: float,
+        bloom_level: int,
         previous_types: List[str],
     ) -> str:
-        """Pick a question type at random from those that suit the running score.
+        """Pick a question type at random from those that suit the Bloom's level.
 
-        Strong candidates (>= 7.5) get deeper application / why / what-if questions, struggling
-        ones (< 5.0) mostly foundational conceptual ones. The previous type is not repeated, and a
-        type already used twice in the last three questions is avoided.
+        Where the level allows more than one type, the previous type is not repeated, and a type
+        already used twice in the last three questions is avoided.
         """
         if turn_number == 1:
             return "warmup"
 
-        if running_score >= 7.5:
-            weights = dict(TYPES_STRONG)
-        elif running_score < 5.0:
-            weights = dict(TYPES_STRUGGLING)
-        else:
-            weights = dict(TYPES_MIDDLE)
-
-        recent = [t for t in previous_types if t != "warmup"][-3:]
+        weights = dict(BLOOM_LEVELS[clamp_level(bloom_level)].question_types)
+        recent = [t for t in previous_types if t not in ("warmup", "probe")][-3:]
         allowed = {
             t: w for t, w in weights.items() if (not recent or t != recent[-1]) and recent.count(t) < 2
         } or weights
         types = list(allowed)
         return self.rng.choices(types, weights=[allowed[t] for t in types], k=1)[0]
+
+    @staticmethod
+    def probe_level(followup_context: Dict[str, Any], fallback_level: int) -> int:
+        """The Bloom's level of a follow-up probe.
+
+        One level above the question it follows, to test whether the answer was understood or
+        recited; the same level when that answer was weak, so a struggling student is not pushed up.
+        """
+        parent = followup_context.get("bloom_level")
+        if parent is None:
+            return fallback_level
+        score = followup_context.get("score")
+        if score is not None and score < DROP_BELOW:
+            return clamp_level(parent)
+        return clamp_level(parent + 1)
 
     def warmup_question(self, subject_name: str) -> str:
         return self.rng.choice(WARMUP_QUESTIONS).format(subject=subject_name)
@@ -218,8 +219,13 @@ class ExaminerService:
         running_score: float,
         q_type: str,
         topic: str,
+        bloom_level: int,
+        discipline: Optional[str] = None,
+        program: str = "",
     ) -> str:
         asked = "\n".join(f"- {q}" for q in previous_questions[-12:]) or "None"
+        level = BLOOM_LEVELS[clamp_level(bloom_level)]
+        school = get_discipline(discipline)
         replacements = {
             "{{subject_name}}": subject_name,
             "{{retrieved_context}}": context_text,
@@ -227,8 +233,18 @@ class ExaminerService:
             "{{previous_questions}}": asked,
             "{{current_score}}": f"{running_score:.1f}",
             "{{question_type}}": q_type,
-            "{{question_angle}}": self.rng.choice(QUESTION_ANGLES),
+            "{{question_angle}}": self.rng.choice(ANGLES_BY_LEVEL[level.level]),
             "{{topic}}": topic,
+            "{{discipline_label}}": school.label,
+            "{{program_line}}": f" (programme: {program.strip()})" if program.strip() else "",
+            "{{discipline_style}}": school.style,
+            "{{discipline_avoid}}": school.avoid,
+            "{{discipline_pattern}}": school.patterns.get(level.level, level.demand),
+            "{{bloom_label}}": level_label(level.level),
+            "{{bloom_verbs}}": level.verbs,
+            "{{bloom_demand}}": level.demand,
+            "{{max_words}}": str(level.max_words),
+            "{{max_sentences}}": str(level.max_sentences),
         }
         prompt = self.question_prompt_template
         for placeholder, value in replacements.items():
@@ -252,35 +268,45 @@ class ExaminerService:
         followup_context: Optional[Dict[str, Any]] = None,
         previous_questions: Optional[List[str]] = None,
         used_sources: Optional[List[Dict[str, Any]]] = None,
+        bloom_history: Optional[Sequence[Tuple[Optional[int], Optional[float]]]] = None,
+        discipline: Optional[str] = None,
+        program: str = "",
     ) -> GeneratedQuestion:
         """Formulate the next exam question grounded in RAG material.
 
         previous_questions: texts already asked this session (kept out of the new question).
         used_sources: source references of earlier turns; their material is not reused while
         unused material remains.
+        bloom_history: (Bloom's level, score) of each earlier turn, in order; sets the next level.
+        discipline / program: the subject's school and programme, which set how questions are put.
         """
         previous_questions = previous_questions or []
+        bloom_level = next_level(bloom_history or [])
 
         # Handle targeted follow-up probe if flagged
         if followup_context and turn_number > 1:
+            probe_level = self.probe_level(followup_context, bloom_level)
             probe_text = await self.generate_probe(
                 subject_name=subject_name,
                 original_question=followup_context.get("question", ""),
                 student_answer=followup_context.get("answer", ""),
                 gap_description=followup_context.get("type", "Deepen conceptual understanding"),
                 previous_questions=previous_questions,
+                bloom_level=probe_level,
+                discipline=discipline,
             )
             return GeneratedQuestion(
                 turn_number=turn_number,
                 topic=preferred_topic or followup_context.get("topic") or "Follow-up Probe",
                 question_type="probe",
                 question_text=probe_text,
+                bloom_level=probe_level,
                 expected_key_points=["Authentic spontaneous reasoning", "Clear conceptual analogy"],
                 source_references=followup_context.get("source_references") or [],
                 prompt_version=f"{self.prompt_version}.0",
             )
 
-        q_type = self.determine_next_question_type(turn_number, current_running_score, previous_question_types or [])
+        q_type = self.determine_next_question_type(turn_number, bloom_level, previous_question_types or [])
 
         if q_type == "warmup":
             return GeneratedQuestion(
@@ -315,6 +341,9 @@ class ExaminerService:
                 current_running_score,
                 q_type,
                 topic_hint,
+                bloom_level,
+                discipline,
+                program,
             )
             try:
                 result_json = await self.llm.generate_json(prompt)
@@ -332,17 +361,22 @@ class ExaminerService:
             logger.info(f"Examiner produced a repeat or empty question (attempt {attempt + 1}); retrying.")
             used |= {(s.document_id, s.chunk_index) for s in retrieved.sources}
 
+        level_asked: Optional[int] = bloom_level
         if not q_text:
             q_text = self._fallback_question(subject_name, previous_questions)
             topic = preferred_topic or "General Understanding"
             key_points = list(FALLBACK_KEY_POINTS)
             retrieved = RetrievedContext(subject_id=subject_id, query="")
+            # A generic stand-in question is not at the planned level: record none, and the ladder
+            # carries on from the last question that had one.
+            level_asked = None
 
         return GeneratedQuestion(
             turn_number=turn_number,
             topic=topic[:255],
             question_type=q_type,
             question_text=q_text,
+            bloom_level=level_asked,
             expected_key_points=key_points,
             source_references=[s.model_dump() for s in retrieved.sources],
             prompt_version=f"{self.prompt_version}.0",
@@ -355,15 +389,24 @@ class ExaminerService:
         student_answer: str,
         gap_description: str,
         previous_questions: Optional[List[str]] = None,
+        bloom_level: int = 2,
+        discipline: Optional[str] = None,
     ) -> str:
         """Formulate a probing follow-up question testing real understanding vs rote memorization."""
         previous_questions = previous_questions or []
+        level = BLOOM_LEVELS[clamp_level(bloom_level)]
+        school = get_discipline(discipline)
         replacements = {
             "{{subject_name}}": subject_name,
             "{{original_question}}": original_question,
             "{{student_answer}}": student_answer,
             "{{gap_description}}": gap_description,
             "{{probe_angle}}": self.rng.choice(PROBE_ANGLES),
+            "{{discipline_label}}": school.label,
+            "{{discipline_style}}": school.style,
+            "{{bloom_label}}": level_label(level.level),
+            "{{bloom_verbs}}": level.verbs,
+            "{{bloom_demand}}": level.demand,
         }
         prompt = self.probe_prompt_template
         for placeholder, value in replacements.items():

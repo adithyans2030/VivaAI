@@ -9,6 +9,8 @@ from app.core.config import settings
 from app.core.logging import logger
 from app.models.session import VivaSession
 from app.models.turn import Turn
+from app.services.bloom import bloom_breakdown, level_label
+from app.services.proctoring_monitor import coverage_text
 
 ADVISORY_NOTE = (
     "Authenticity results are ADVISORY ONLY: indicators to prompt a conversation with the student, "
@@ -112,6 +114,16 @@ def build_session_pdf(session: VivaSession, turns: Sequence[Turn]) -> bytes:
     pdf.label_value("Status", session.status.value)
     pdf.label_value("Recording consent", "Given" if session.recording_consent else "Not given")
     pdf.label_value("Overall score", _fmt_score(session.total_score))
+    levels = bloom_breakdown([(t.bloom_level, t.score_0_10) for t in turns if t.question_type != "warmup"])
+    if levels:
+        pdf.label_value(
+            "By Bloom's level",
+            "; ".join(
+                f"{row['label']}: {_fmt_score(row['average_score'])} "
+                f"({row['questions']} question{'' if row['questions'] == 1 else 's'})"
+                for row in levels
+            ),
+        )
     pdf.ln(3)
 
     # Advisory panel: shaded box so it cannot be mistaken for a verdict.
@@ -135,11 +147,14 @@ def build_session_pdf(session: VivaSession, turns: Sequence[Turn]) -> bytes:
     pdf.ln(2)
 
     pdf.use_font(9, bold=True)
-    proctoring = (
-        "Not proctored"
-        if session.proctoring_started_at is None
-        else (session.proctoring_concern or "none").upper() + " concern"
-    )
+    if session.proctoring_mode == "off":
+        proctoring = "Off for this subject"
+    elif session.proctoring_started_at is None:
+        proctoring = "Not proctored"
+    else:
+        proctoring = (session.proctoring_concern or "none").upper() + " concern"
+    if session.proctoring_mode != "off" and session.proctoring_coverage is not None:
+        proctoring += f", coverage {coverage_text(session)}"
     pdf.multi_cell(0, 5, pdf.clean(f"Proctoring (advisory): {proctoring}"), fill=True, new_x="LMARGIN", new_y="NEXT")
     pdf.use_font(8.5)
     p_reasons = session.proctoring_reasons or []
@@ -155,6 +170,8 @@ def build_session_pdf(session: VivaSession, turns: Sequence[Turn]) -> bytes:
     for turn in sorted(turns, key=lambda t: t.turn_number):
         pdf.para(f"Q{turn.turn_number}. {turn.question_text}", size=10.5, bold=True, gap=1)
         pdf.label_value("Type / topic", f"{turn.question_type} / {turn.topic}")
+        if turn.bloom_level is not None:
+            pdf.label_value("Bloom's level", level_label(turn.bloom_level))
         pdf.label_value(
             "Score", "Warm-up (not scored)" if turn.question_type == "warmup" else _fmt_score(turn.score_0_10)
         )

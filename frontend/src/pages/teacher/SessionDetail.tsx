@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
-import { api, VivaSession } from "@/lib/api";
+import { api, bloomLabel, Turn, VivaSession } from "@/lib/api";
 import type { AuthenticityLevel } from "@/lib/ws";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
@@ -238,6 +238,7 @@ export default function SessionDetail() {
               <h2 className="font-editorial text-lg text-[var(--text-primary)]">Questions & answers</h2>
               <span className="text-xs text-[var(--text-muted)]">{session.turns?.length || 0} questions</span>
             </div>
+            <BloomSummary turns={session.turns ?? []} />
             {!session.turns?.length ? (
               <p className="text-sm text-[var(--text-muted)]">No questions were asked in this session.</p>
             ) : (
@@ -248,6 +249,11 @@ export default function SessionDetail() {
                       <span className="text-xs font-semibold text-[var(--text-secondary)]">
                         Q{turn.turn_number} · {turn.topic}
                         <span className="font-normal text-[var(--text-muted)]"> ({turn.question_type})</span>
+                        {bloomLabel(turn.bloom_level) && (
+                          <span className="ml-2 font-semibold text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--accent-primary)]">
+                            {bloomLabel(turn.bloom_level)}
+                          </span>
+                        )}
                       </span>
                       <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--text-primary)] shrink-0">
                         {turn.question_type === "warmup"
@@ -366,5 +372,39 @@ export default function SessionDetail() {
         </div>
       )}
     </>
+  );
+}
+
+/** Average score at each Bloom's level the viva reached, lowest level first. */
+function BloomSummary({ turns }: { turns: Turn[] }) {
+  const byLevel = new Map<number, number[]>();
+  for (const t of turns) {
+    if (t.question_type === "warmup" || t.bloom_level == null || t.score_0_10 == null) continue;
+    byLevel.set(t.bloom_level, [...(byLevel.get(t.bloom_level) ?? []), t.score_0_10]);
+  }
+  const rows = [...byLevel.entries()].sort(([a], [b]) => a - b);
+  if (rows.length === 0) return null;
+  return (
+    <div className="p-4 rounded-xl bg-[var(--bg-card-subtle)] border border-[var(--border-default)] space-y-2">
+      <div className="text-[11px] text-[var(--text-secondary)] uppercase font-semibold tracking-wider">
+        By Bloom&rsquo;s level
+      </div>
+      <ul className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        {rows.map(([level, scores]) => {
+          const avg = scores.reduce((sum, s) => sum + s, 0) / scores.length;
+          return (
+            <li key={level} className="p-2.5 rounded-lg bg-[var(--bg-card)] border border-[var(--border-default)]">
+              <div className="text-xs font-semibold text-[var(--text-primary)]">{bloomLabel(level)}</div>
+              <div className="text-[11px] text-[var(--text-muted)]">
+                {avg.toFixed(1)}/10 · {scores.length} question{scores.length === 1 ? "" : "s"}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="text-[11px] text-[var(--text-muted)]">
+        Questions move up a level after a strong answer and down after a weak one, so the highest level reached is a guide to depth.
+      </p>
+    </div>
   );
 }

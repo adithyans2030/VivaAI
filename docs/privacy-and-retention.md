@@ -20,6 +20,7 @@ the server. It reflects the current code; if you change providers or deployment,
 | Security records: revoked token ids, WebSocket tickets, login/registration attempt keys (IP + email) | On refresh/logout, viva connect, login | Database; purged automatically (tickets after 1 h, attempts after 24 h, revocations once the token would have expired) |
 | Course documents and their embeddings | Teacher upload | Disk: `DOCUMENT_STORAGE_PATH`, `CHROMA_PERSIST_PATH` |
 | **Proctoring events**: kind (face not visible, another person, looking away, left the tab, switched window, left full screen, copy/paste, second screen, camera stopped), time into the viva, duration | During the viva | Database (`proctor_events`), advisory summary on `viva_sessions` |
+| **Proctoring heartbeats** (every 15 s over the viva connection): camera on/off, face check running, tab visible, full screen, and how many camera frames were analysed and showed one face. Counts only: no images, no face measurements | During the viva | Folded into counters and a coverage figure on `viva_sessions`; gaps are stored as `unmonitored` proctoring events |
 | **Proctoring snapshots**: one 320 px JPEG at the moment a *camera* event is flagged (at most 40 per viva) | During the viva | Disk: `PROCTORING_STORAGE_PATH/<session_id>/` |
 
 **Camera proctoring runs on the student's device.** The browser's face detector (MediaPipe, served by
@@ -52,7 +53,10 @@ audit log with the teacher, the before/after values and a mandatory reason.
 The authenticity assessment is **advisory only**. It never changes a score automatically and is
 labelled as advisory in the UI, API payloads and exports. See [authenticity-methodology.md](authenticity-methodology.md).
 Proctoring is advisory in the same way: a student gets a reminder, the teacher gets the events, and
-nothing ends a viva or changes a score automatically.
+nothing ends a viva or changes a score automatically. A teacher may opt a subject into **required**
+proctoring: the next question then waits until the camera and face check work (the student is told why
+and the viva continues on its own), but it still never ends a viva, rejects an answer or changes a score.
+A teacher can also switch proctoring **off** for a subject (e.g. practice vivas): no camera is used.
 
 ## 4. Data leaving the server
 

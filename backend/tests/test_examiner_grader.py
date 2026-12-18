@@ -43,7 +43,9 @@ async def test_examiner_question_generation():
         current_running_score=8.5,
     )
     assert q2.turn_number == 2
-    assert q2.question_type in ["application", "compare_contrast", "why", "what_if", "probe"]
+    # The first graded question starts the Bloom's ladder at L2 (Understand), whatever the running score.
+    assert q2.bloom_level == 2
+    assert q2.question_type in ["conceptual", "why"]
     assert len(q2.question_text) > 10
 
 

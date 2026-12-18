@@ -3,12 +3,15 @@ import { Mic, ShieldCheck, Check, AlertCircle, Volume2 } from "lucide-react";
 import Button from "@/components/ui/Button";
 import CameraCheck, { type CameraCheckResult } from "@/components/student/CameraCheck";
 import type { WebkitWindow } from "@/lib/audio-recorder";
+import type { ProctoringMode } from "@/lib/api";
 
 interface MicCheckModalProps {
   isOpen: boolean;
   onConsentAndProceed: () => void;
   onCancel: () => void;
   subjectName: string;
+  /** The subject's proctoring mode; "off" skips the camera check and the proctoring rules. */
+  proctoringMode?: ProctoringMode;
 }
 
 export default function MicCheckModal({
@@ -16,7 +19,9 @@ export default function MicCheckModal({
   onConsentAndProceed,
   onCancel,
   subjectName,
+  proctoringMode = "advisory",
 }: MicCheckModalProps) {
+  const proctored = proctoringMode !== "off";
   const [micGranted, setMicGranted] = useState(false);
   const [micVolume, setMicVolume] = useState(0); // 0 to 100
   const [consentChecked, setConsentChecked] = useState(false);
@@ -100,7 +105,7 @@ export default function MicCheckModal({
           </div>
           <div>
             <h2 className="font-editorial text-2xl font-normal text-[var(--text-primary)] tracking-tight">
-              Camera, microphone &amp; rules
+              {proctored ? <>Camera, microphone &amp; rules</> : <>Microphone &amp; consent</>}
             </h2>
             <p className="text-xs text-[var(--text-secondary)]">
               Oral viva voce for: <span className="font-semibold text-[var(--text-primary)]">{subjectName}</span>
@@ -139,14 +144,15 @@ export default function MicCheckModal({
           )}
         </div>
 
-        <CameraCheck onResult={setCameraResult} />
+        {proctored && <CameraCheck onResult={setCameraResult} />}
 
         {/* Privacy & Recording Consent */}
         <div className="bg-[var(--bg-card-subtle)] rounded-2xl p-4 border border-[var(--border-default)] space-y-3">
           <div className="flex items-center gap-2 text-[var(--text-primary)] font-medium text-xs">
             <ShieldCheck className="w-4 h-4 text-[var(--accent-primary)]" />
-            This viva is proctored
+            {proctored ? "This viva is proctored" : "This viva is not proctored"}
           </div>
+          {proctored && (
           <ul className="text-xs text-[var(--text-secondary)] leading-relaxed space-y-1 list-disc pl-4">
             <li>Be alone, face the screen, and keep phones and notes away.</li>
             <li>The viva runs in full screen. Stay on this tab until it ends.</li>
@@ -158,10 +164,22 @@ export default function MicCheckModal({
               You&rsquo;ll see a reminder if something looks off. Your teacher reviews the notes; nothing ends your viva
               automatically.
             </li>
+            <li>
+              Your teacher can see whether proctoring kept running. Closing the camera, reloading or leaving the page shows
+              up as time that wasn&rsquo;t proctored.
+            </li>
+            {proctoringMode === "required" && (
+              <li>
+                <span className="font-semibold text-[var(--text-primary)]">Proctoring is required for this subject:</span>{" "}
+                each new question waits until your camera and face check are working.
+              </li>
+            )}
           </ul>
+          )}
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-            Your answers are recorded and transcribed for grading. Recordings, flagged photos and proctoring notes are seen
-            only by your course teachers and deleted on the university&rsquo;s retention schedule.
+            {proctored
+              ? "Your answers are recorded and transcribed for grading. Recordings, flagged photos and proctoring notes are seen only by your course teachers and deleted on the university\u2019s retention schedule."
+              : "Your answers are recorded and transcribed for grading. Recordings are seen only by your course teachers and deleted on the university\u2019s retention schedule."}
           </p>
           <label className="flex items-center gap-3 cursor-pointer pt-1 group">
             <input
@@ -171,7 +189,9 @@ export default function MicCheckModal({
               className="w-4 h-4 rounded border-[var(--border-default)] text-[var(--accent-primary)] focus:ring-[var(--border-focus)] bg-[var(--bg-card)] cursor-pointer"
             />
             <span className="text-xs font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
-              I agree to audio recording and camera proctoring during this viva.
+              {proctored
+                ? "I agree to audio recording and camera proctoring during this viva."
+                : "I agree to audio recording during this viva."}
             </span>
           </label>
         </div>
@@ -191,7 +211,7 @@ export default function MicCheckModal({
             type="button"
             variant="primary"
             size="md"
-            disabled={!micGranted || !consentChecked || cameraResult !== "ready"}
+            disabled={!micGranted || !consentChecked || (proctored && cameraResult !== "ready")}
             onClick={onConsentAndProceed}
           >
             <Check className="w-4 h-4" />

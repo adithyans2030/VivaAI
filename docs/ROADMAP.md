@@ -30,6 +30,8 @@ Items are grouped by priority. Everything not listed here is implemented and cov
 
 ## Recently completed
 
+- Proctoring coverage (Phase 1): heartbeats over the viva WebSocket give a server-measured coverage figure and server-recorded "unmonitored" stretches, so blocked or stopped proctoring no longer looks like a clean viva; incomplete coverage puts a viva in "Need review". Per-subject mode: advisory (default), required (opt-in: each new question waits for working proctoring) or off. Per-kind event limits, with overflow counted and flagged instead of silently dropped. Events carry a server-clock time and the question that was open. Next (Phase 2): server-side voice consistency and server-requested snapshots checked on the server.
+
 - Proctoring: on-device face checks (no face, another person, looking away), tab/window/full-screen/copy-paste/second-screen events, student reminders, teacher timeline with flagged snapshots; included in the "Needs review" queue and exports. Possible next steps: a per-subject on/off switch for practice vivas, and tuning the looking-away thresholds with real classroom webcams.
 - Register numbers: students sign in with them; teachers import class lists (CSV) with temporary passwords, first-login password change, student list and password reset.
 - Student dashboard with past results and per-question feedback; teacher Overview page and simpler navigation.

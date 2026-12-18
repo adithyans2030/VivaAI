@@ -39,6 +39,20 @@ const RETRY_ANSWER_CODES = new Set(["EMPTY_AUDIO", "STT_FAILED"]);
 // Caption errors that just mean "nothing heard yet"; anything else means captions cannot work here.
 const BENIGN_CAPTION_ERRORS = new Set(["no-speech", "aborted"]);
 const SLOW_EVALUATION_SECONDS = 20;
+// Required proctoring: how often to retry a held question once the camera and face check work.
+// (The server ignores heartbeats less than 4 s apart.)
+const HOLD_RETRY_MS = 5000;
+
+/** What the student needs to do while the next question waits for proctoring. */
+function holdMessage(status: ProctorStatus | null): string {
+  if (!status || status.camera === "starting") return "Starting your camera…";
+  if (status.camera === "off") {
+    return "Your camera is off. Allow camera access (the camera icon in the address bar), and the viva continues by itself.";
+  }
+  if (!status.detector) return "The face check is still loading. This can take a moment on a slow connection.";
+  if (document.visibilityState !== "visible") return "Come back to this tab to continue.";
+  return "Proctoring is working. Your next question is on its way…";
+}
 
 /** Elapsed-time readout so a slow transcription never looks like a frozen page. */
 function EvaluationTimer({ since }: { since: number }) {
@@ -92,6 +106,8 @@ export default function StudentVivaPage() {
   const [proctorWarning, setProctorWarning] = useState<ProctorWarning | null>(null);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const proctorRef = useRef<ProctorSession | null>(null);
+  // Required proctoring held back the next question until the camera and face check work.
+  const [proctorHold, setProctorHold] = useState(false);
   const dismissWarning = useCallback(() => setProctorWarning(null), []);
 
   // WebSocket callbacks live for the whole session, so they read these refs rather than
@@ -155,6 +171,18 @@ export default function StudentVivaPage() {
       if (speechWatchdogRef.current) clearTimeout(speechWatchdogRef.current);
     };
   }, [loadSubjects, stopProctoring]);
+
+  // Held question: once proctoring is healthy, report it straight away and ask for the question again.
+  useEffect(() => {
+    if (!proctorHold) return;
+    const id = setInterval(() => {
+      const proctor = proctorRef.current;
+      if (!proctor?.healthy) return;
+      proctor.heartbeatNow();
+      wsClientRef.current?.sendReady(); // same socket, so the server reads the heartbeat first
+    }, HOLD_RETRY_MS);
+    return () => clearInterval(id);
+  }, [proctorHold]);
 
   // The viva is over (finished, or ended by the student): proctoring ends with it.
   useEffect(() => {
@@ -323,8 +351,9 @@ export default function StudentVivaPage() {
 
   // Start Real Exam Flow
   const handleProceedAfterConsent = async () => {
+    const proctored = (selectedSubject?.proctoring_mode ?? "advisory") !== "off";
     // Browsers only allow full screen from a click, so request it before anything is awaited.
-    enterFullscreen();
+    if (proctored) enterFullscreen();
     setIsMicModalOpen(false);
     if (!selectedSubject) return;
 
@@ -341,10 +370,17 @@ export default function StudentVivaPage() {
       await api.recordConsent(sess.id, true);
       setSession(sess);
 
-      const proctor = new ProctorSession({ sessionId: sess.id, onWarning: setProctorWarning, onStatus: setProctorStatus });
-      proctorRef.current = proctor;
-      void proctor.stream.then(setCameraStream);
-      void proctor.start();
+      if (proctored) {
+        const proctor = new ProctorSession({
+          sessionId: sess.id,
+          onWarning: setProctorWarning,
+          onStatus: setProctorStatus,
+          sendHeartbeat: (heartbeat) => wsClientRef.current?.sendProctorHeartbeat(heartbeat),
+        });
+        proctorRef.current = proctor;
+        void proctor.stream.then(setCameraStream);
+        void proctor.start();
+      }
 
       // 3. Obtain short-lived, single-use WebSocket ticket (WS-2.3)
       const ticket = await api.getWsTicket(sess.id);
@@ -356,6 +392,7 @@ export default function StudentVivaPage() {
           ws.sendReady();
         },
         onQuestion: (q) => {
+          setProctorHold(false);
           questionRef.current = q;
           setCurrentQuestion(q);
           setCurrentTurnIndex(q.turn_number - 1);
@@ -395,6 +432,11 @@ export default function StudentVivaPage() {
           if (st === "processing") setEvaluatingSince((since) => since ?? Date.now());
         },
         onError: (err) => {
+          if (err.code === "PROCTORING_REQUIRED") {
+            // Not a failure: the question waits until proctoring works (see the notice under the orb).
+            setProctorHold(true);
+            return;
+          }
           setLiveError(err.message || "An error occurred during examination.");
           // The server kept the question open (nothing heard / transcription failed): reopen the
           // mic so the student can answer again instead of being stuck on "Evaluating".
@@ -431,6 +473,7 @@ export default function StudentVivaPage() {
     setCameraStream(null);
     setProctorStatus(null);
     setProctorWarning(null);
+    setProctorHold(false);
     questionRef.current = null;
     updateTranscript("");
     setSession(null);
@@ -513,6 +556,16 @@ export default function StudentVivaPage() {
 
               {examinerState === "processing" && evaluatingSince && (
                 <EvaluationTimer since={evaluatingSince} />
+              )}
+
+              {proctorHold && examinerState !== "completed" && (
+                <div
+                  role="status"
+                  className="max-w-sm text-center space-y-1 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-400"
+                >
+                  <p className="font-semibold">This subject requires proctoring</p>
+                  <p>{holdMessage(proctorStatus)}</p>
+                </div>
               )}
 
               {examinerState === "examiner_speaking" && currentQuestion && (
@@ -651,6 +704,7 @@ export default function StudentVivaPage() {
         onCancel={() => setIsMicModalOpen(false)}
         onConsentAndProceed={handleProceedAfterConsent}
         subjectName={selectedSubject?.name || "Viva Voce"}
+        proctoringMode={selectedSubject?.proctoring_mode}
       />
     </div>
   );

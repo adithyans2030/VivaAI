@@ -74,6 +74,16 @@ class VivaSession(Base):
     proctoring_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     proctoring_concern: Mapped[Optional[str]] = mapped_column(String(8), nullable=True)
     proctoring_reasons: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True)
+    # The subject's mode when the viva was created (off | advisory | required); None for older vivas.
+    proctoring_mode: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    # Heartbeats arrive over the viva's WebSocket and are timed by the server's clock, so a browser
+    # that stops reporting shows up as missing coverage instead of looking like a clean viva.
+    proctoring_heartbeat_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    proctoring_healthy_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Share of the viva (first question to the end) that proctoring was demonstrably running, 0..1
+    proctoring_coverage: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    # Counters and monitoring state; see services/proctoring_monitor.py
+    proctoring_stats: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     # Set when the viva was started from a Moodle activity: its score goes to that activity's gradebook column.
     lti_resource_link_id: Mapped[Optional[str]] = mapped_column(

@@ -4,9 +4,10 @@ Face detection runs on the student's device; only these events (and a small snap
 moment) reach the server. They are advisory signals for the teacher, never an automated verdict.
 """
 
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Dict, Optional
 
-from sqlalchemy import JSON, ForeignKey, Integer, String
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -33,5 +34,9 @@ class ProctorEvent(Base):
     detail: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
     # Relative to PROCTORING_STORAGE_PATH; cleared when the retention policy deletes the file
     snapshot_path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    # When it happened by the server's clock (estimated from the heartbeats), and the question that
+    # was open at the time. None for events from before these were recorded.
+    occurred_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    turn_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
 
     session: Mapped["VivaSession"] = relationship("VivaSession", back_populates="proctor_events")

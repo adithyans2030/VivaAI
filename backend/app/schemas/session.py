@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, computed_field
 
 from app.models.session import AuthenticityLikelihood, SessionStatus
 from app.schemas.turn import TurnResponse
@@ -34,6 +34,10 @@ class SessionResponse(BaseModel):
     proctoring_started_at: Optional[datetime] = None
     proctoring_concern: Optional[str] = None
     proctoring_reasons: Optional[List[str]] = None
+    # Mode the viva was taken under (off | advisory | required); None for vivas from before modes existed
+    proctoring_mode: Optional[str] = None
+    # Share of the viva during which proctoring was confirmed running (teacher-only)
+    proctoring_coverage: Optional[float] = None
     # Moodle gradebook sync (None when the viva was not started from Moodle)
     lti_resource_link_id: Optional[str] = None
     lti_grade_synced_at: Optional[datetime] = None
@@ -42,6 +46,14 @@ class SessionResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def proctoring_coverage_level(self) -> Optional[str]:
+        """full | partial | none for proctored vivas, so every screen and export uses the same thresholds."""
+        from app.services.proctoring_monitor import coverage_level
+
+        return coverage_level(self.proctoring_mode, self.proctoring_started_at, self.proctoring_coverage)
 
 
 class SessionListItem(SessionResponse):

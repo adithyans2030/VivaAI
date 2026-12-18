@@ -69,6 +69,7 @@ async def create_session(
         status=SessionStatus.CREATED,
         recording_consent=False,
         lti_resource_link_id=lti_resource_link_id,
+        proctoring_mode=subject.proctoring_mode,
     )
     db.add(session)
     await db.flush()

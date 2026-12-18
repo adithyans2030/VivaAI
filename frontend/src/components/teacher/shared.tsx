@@ -32,15 +32,29 @@ export function FlagBadge({ session }: { session: Pick<VivaSession, "status" | "
   return <span className={`${pill} ${tone[t]}`}>{level} flag</span>;
 }
 
-/** Advisory proctoring summary. Vivas from before proctoring (or where it never started) say so neutrally. */
-export function ProctorBadge({
-  session,
-}: {
-  session: Pick<VivaSession, "status" | "proctoring_started_at" | "proctoring_concern">;
-}) {
-  if (!session.proctoring_started_at) {
-    return isFinished(session) ? <span className={`${pill} ${tone.neutral}`}>Not proctored</span> : null;
+type ProctorBadgeSession = Pick<VivaSession, "status" | "proctoring_started_at" | "proctoring_concern"> &
+  Partial<Pick<VivaSession, "proctoring_mode" | "proctoring_coverage" | "proctoring_coverage_level">>;
+
+/**
+ * Advisory proctoring summary: what was seen (concern) and, when proctoring didn't run for most of the
+ * viva, how much was covered. Vivas from before proctoring, or with it switched off, say so neutrally.
+ */
+export function ProctorBadge({ session }: { session: ProctorBadgeSession }) {
+  if (session.proctoring_mode === "off") {
+    return isFinished(session) ? <span className={`${pill} ${tone.neutral}`}>Proctoring off</span> : null;
   }
+  if (!session.proctoring_started_at) {
+    if (!isFinished(session)) return null;
+    // With a mode set, proctoring was expected: that it never ran is worth a look, not a neutral note.
+    return <span className={`${pill} ${session.proctoring_mode ? tone.warn : tone.neutral}`}>Not proctored</span>;
+  }
+  const level = session.proctoring_coverage_level;
+  const coverage =
+    isFinished(session) && (level === "partial" || level === "none") && session.proctoring_coverage != null ? (
+      <span className={`${pill} ${tone.warn}`} title="Share of the viva during which proctoring was confirmed running">
+        Covered {Math.round(session.proctoring_coverage * 100)}%
+      </span>
+    ) : null;
   const map: Record<string, [string, keyof typeof tone]> = {
     none: ["Proctoring OK", "good"],
     low: ["Proctoring: minor", "neutral"],
@@ -48,7 +62,12 @@ export function ProctorBadge({
     high: ["Proctoring: high", "bad"],
   };
   const [label, t] = map[session.proctoring_concern ?? "none"] ?? map.none;
-  return <span className={`${pill} ${tone[t]}`}>{label}</span>;
+  return (
+    <span className="inline-flex flex-wrap gap-1">
+      <span className={`${pill} ${tone[t]}`}>{label}</span>
+      {coverage}
+    </span>
+  );
 }
 
 export function ErrorBanner({ message, onDismiss }: { message: string; onDismiss?: () => void }) {

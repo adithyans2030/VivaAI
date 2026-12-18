@@ -6,8 +6,11 @@ vivas are worth a closer look, and every reason points at events with timestamps
 """
 
 from collections import defaultdict
-from typing import Dict, Iterable, List, Literal, Optional, Protocol, Tuple
+from typing import Any, Dict, Iterable, List, Literal, Optional, Protocol, Tuple
 
+ProctoringMode = Literal["off", "advisory", "required"]
+
+# What a student's browser may report. Server-generated kinds are deliberately not in this list.
 ProctorKind = Literal[
     "started",
     "camera_unavailable",
@@ -20,6 +23,8 @@ ProctorKind = Literal[
     "copy_paste",
     "extended_display",
 ]
+# Recorded by the server itself: a stretch of the viva when no healthy heartbeat arrived.
+SERVER_KINDS = {"unmonitored"}
 Severity = Literal["none", "low", "medium", "high"]
 Concern = Literal["none", "low", "medium", "high"]
 
@@ -40,6 +45,8 @@ def severity_for(kind: str, duration_ms: Optional[int]) -> Severity:
     d = duration_ms or 0
     if kind == "started":
         return "none"
+    if kind == "unmonitored":
+        return "high" if d >= 60_000 else "medium"
     if kind in ("multiple_faces", "camera_unavailable"):
         return "high"
     if kind in ("no_face", "tab_hidden"):
@@ -55,6 +62,7 @@ class _Event(Protocol):
     kind: str
     severity: str
     duration_ms: Optional[int]
+    detail: Optional[Dict[str, Any]]
 
 
 def _duration(ms: int) -> str:
@@ -80,24 +88,36 @@ _REASONS: Dict[str, Tuple[str, bool]] = {
     "window_blur": ("Switched to another window", True),
     "fullscreen_exit": ("Left full screen", False),
     "copy_paste": ("Used copy or paste", False),
+    "unmonitored": ("Proctoring stopped reporting", True),
 }
 
 
-def summarize(events: Iterable[_Event]) -> Tuple[Concern, List[str]]:
-    """Overall concern and the reasons behind it, most serious first."""
+def summarize(events: Iterable[_Event], dropped: int = 0) -> Tuple[Concern, List[str]]:
+    """Overall concern and the reasons behind it, most serious first.
+
+    Unmonitored stretches are listed as reasons but feed coverage rather than the concern level:
+    missing proctoring is a different question from suspicious behaviour. Events that went over the
+    per-session limits (`dropped`) raise the concern to at least medium, so flooding the limit to
+    hide later events gets a viva looked at instead of hiding it.
+    """
     counts: Dict[str, int] = defaultdict(int)
     totals: Dict[str, int] = defaultdict(int)
     by_severity: Dict[str, int] = defaultdict(int)
+    detector_off = False
     for e in events:
         if e.kind == "started":
+            detail = getattr(e, "detail", None) or {}
+            if detail.get("camera") and detail.get("detector") is False:
+                detector_off = True
             continue
         counts[e.kind] += 1
         totals[e.kind] += e.duration_ms or 0
-        by_severity[e.severity] += 1
+        if e.kind not in SERVER_KINDS:
+            by_severity[e.severity] += 1
 
     if by_severity["high"] or by_severity["medium"] >= 3:
         concern: Concern = "high"
-    elif by_severity["medium"] or by_severity["low"] >= 4:
+    elif by_severity["medium"] or by_severity["low"] >= 4 or dropped:
         concern = "medium"
     elif by_severity["low"]:
         concern = "low"
@@ -105,6 +125,12 @@ def summarize(events: Iterable[_Event]) -> Tuple[Concern, List[str]]:
         concern = "none"
 
     reasons: List[str] = []
+    if dropped:
+        reasons.append(
+            f"{dropped} proctoring {'event was' if dropped == 1 else 'events were'} over the limit and not stored"
+        )
+    if detector_off:
+        reasons.append("Face detection could not run on this device, so the camera was not checked")
     for kind, (phrase, timed) in _REASONS.items():
         n = counts.get(kind, 0)
         if not n:

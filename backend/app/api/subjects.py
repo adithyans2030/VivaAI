@@ -70,6 +70,9 @@ async def create_subject(
         name=subject_in.name,
         code=code,
         description=subject_in.description,
+        school=subject_in.school,
+        program=subject_in.program.strip(),
+        proctoring_mode=subject_in.proctoring_mode,
         teacher_id=teacher.id,
     )
     db.add(subject)
@@ -125,6 +128,13 @@ async def update_subject(
         subject.code = code
     if subject_in.description is not None:
         subject.description = subject_in.description
+    if subject_in.school is not None:
+        subject.school = subject_in.school
+    if subject_in.program is not None:
+        subject.program = subject_in.program.strip()
+    if subject_in.proctoring_mode is not None:
+        # Applies to vivas started from now on; each viva keeps the mode it was taken under.
+        subject.proctoring_mode = subject_in.proctoring_mode
 
     await db.flush()
     await db.refresh(subject)

@@ -34,6 +34,21 @@ class ProctorEventIn(BaseModel):
         return v
 
 
+class ProctorHeartbeat(BaseModel):
+    """Sent over the viva WebSocket every ~15 s: is proctoring actually running right now?"""
+
+    # Random per page load; a new run means the page was reloaded and its clock restarted.
+    run: str = Field(..., min_length=1, max_length=40)
+    offset_ms: int = Field(..., ge=0, le=SIX_HOURS_MS, description="Proctoring clock when sent")
+    camera: bool
+    detector: bool
+    visible: bool
+    fullscreen: bool = False
+    # Frames analysed since the previous heartbeat, and how many showed exactly one face
+    frames: int = Field(0, ge=0, le=100_000)
+    face_frames: int = Field(0, ge=0, le=100_000)
+
+
 class ProctorEventBatch(BaseModel):
     events: List[ProctorEventIn] = Field(..., min_length=1, max_length=25)
 
@@ -50,6 +65,9 @@ class ProctorEventOut(BaseModel):
     duration_ms: Optional[int] = None
     detail: Optional[Dict[str, DetailValue]] = None
     has_snapshot: bool = False
+    # Server-estimated time and the question open at that moment (None for older events)
+    occurred_at: Optional[datetime] = None
+    turn_number: Optional[int] = None
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -57,8 +75,15 @@ class ProctorEventOut(BaseModel):
 
 class ProctoringReport(BaseModel):
     session_id: str
+    mode: Optional[str] = None  # off | advisory | required; None for older vivas
     started_at: Optional[datetime] = None
+    # When the first question was asked: event times in the timeline count from here
+    window_started_at: Optional[datetime] = None
     concern: Optional[str] = None
+    coverage: Optional[float] = None
+    coverage_level: Optional[str] = None
+    # Share of analysed camera frames that showed exactly one face (None until enough frames)
+    face_visible: Optional[float] = None
     reasons: List[str] = []
     events: List[ProctorEventOut] = []
     is_advisory: bool = True

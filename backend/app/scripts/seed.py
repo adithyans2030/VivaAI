@@ -50,6 +50,8 @@ async def seed() -> None:
             name="Operating Systems & Concurrency",
             code="CS301",
             description="Process synchronization, deadlock conditions (mutual exclusion, hold and wait, no preemption, circular wait), banker's algorithm, and virtual memory paging.",
+            school="sciences_engineering",
+            program="B.Tech Computer Science",
             teacher_id=teacher.id,
         )
         session.add(subject)

@@ -22,6 +22,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.proctoring import ProctorEvent
 from app.models.session import SessionStatus, VivaSession
+from app.models.turn import Turn
 from app.models.user import User, UserRole
 from app.schemas.proctoring import (
     MAX_SNAPSHOT_BYTES,
@@ -30,12 +31,24 @@ from app.schemas.proctoring import (
     ProctorEventOut,
     ProctoringReport,
 )
-from app.services.proctoring import SNAPSHOT_KINDS, severity_for, summarize
+from app.services.proctoring import SNAPSHOT_KINDS, severity_for
+from app.services.proctoring_monitor import (
+    coverage_level,
+    face_visible_share,
+    refresh_summary,
+    server_time,
+    turn_at,
+    window_start_of,
+)
 
 router = APIRouter(prefix="/sessions", tags=["proctoring"])
 
 MAX_EVENTS_PER_SESSION = 400
 MAX_SNAPSHOTS_PER_SESSION = 40
+# Per kind, so one kind can't fill the session's allowance and crowd out the rest. `started` is sent
+# once per page load; a few reloads are normal, hundreds are an attempt to use up the limit.
+KIND_LIMITS = {"started": 5}
+DEFAULT_KIND_LIMIT = 80
 # Events still queued in the browser when the viva ends may arrive a little later.
 LATE_EVENT_GRACE = timedelta(minutes=10)
 JPEG_MAGIC = b"\xff\xd8\xff"
@@ -88,47 +101,67 @@ async def record_proctor_events(
         and datetime.now(timezone.utc) - _aware(session.updated_at) > LATE_EVENT_GRACE
     ):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This viva is no longer running")
+    if session.proctoring_mode == "off":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Proctoring is off for this subject")
 
     # Decode every snapshot first so one malformed image rejects the batch before anything is stored.
     snapshots = [_decode_snapshot(e.snapshot_b64) if e.snapshot_b64 else None for e in batch.events]
 
-    stored, with_snapshot = (
-        await db.execute(
-            select(func.count(ProctorEvent.id), func.count(ProctorEvent.snapshot_path)).where(
-                ProctorEvent.session_id == session_id
+    by_kind = dict(
+        (
+            await db.execute(
+                select(ProctorEvent.kind, func.count(ProctorEvent.id))
+                .where(ProctorEvent.session_id == session_id)
+                .group_by(ProctorEvent.kind)
             )
-        )
-    ).one()
-    room = max(0, MAX_EVENTS_PER_SESSION - stored)
+        ).all()
+    )
+    with_snapshot = (
+        await db.execute(select(func.count(ProctorEvent.snapshot_path)).where(ProctorEvent.session_id == session_id))
+    ).scalar_one()
+    stored = sum(by_kind.values())
     snapshot_room = max(0, MAX_SNAPSHOTS_PER_SESSION - with_snapshot)
+    turns = (await db.execute(select(Turn).where(Turn.session_id == session_id))).scalars().all()
+    now = datetime.now(timezone.utc)
 
-    accepted = 0
-    for event_in, image in zip(batch.events[:room], snapshots[:room]):
+    accepted = dropped = 0
+    for event_in, image in zip(batch.events, snapshots):
+        kind = event_in.kind
+        if stored >= MAX_EVENTS_PER_SESSION or by_kind.get(kind, 0) >= KIND_LIMITS.get(kind, DEFAULT_KIND_LIMIT):
+            dropped += 1
+            continue
+        occurred_at = server_time(session, event_in.offset_ms, now)
         event = ProctorEvent(
             session_id=session_id,
-            kind=event_in.kind,
-            severity=severity_for(event_in.kind, event_in.duration_ms),
+            kind=kind,
+            severity=severity_for(kind, event_in.duration_ms),
             offset_ms=event_in.offset_ms,
             duration_ms=event_in.duration_ms,
             detail=event_in.detail,
+            occurred_at=occurred_at,
+            turn_number=turn_at(turns, occurred_at),
         )
         db.add(event)
         await db.flush()  # assigns the id used as the snapshot's file name
-        if image is not None and event_in.kind in SNAPSHOT_KINDS and snapshot_room > 0:
+        if image is not None and kind in SNAPSHOT_KINDS and snapshot_room > 0:
             relative = f"{session_id}/{event.id}.jpg"
             await asyncio.to_thread(_write_file, settings.PROCTORING_STORAGE_PATH / relative, image)
             event.snapshot_path = relative
             snapshot_room -= 1
-        if event_in.kind == "started" and session.proctoring_started_at is None:
-            session.proctoring_started_at = datetime.now(timezone.utc)
+        if kind == "started" and session.proctoring_started_at is None:
+            session.proctoring_started_at = now
+        by_kind[kind] = by_kind.get(kind, 0) + 1
+        stored += 1
         accepted += 1
 
-    if accepted:
+    if dropped:
+        # Not silent: going over the limit is itself something for the teacher to see.
+        stats = dict(session.proctoring_stats or {})
+        stats["dropped_events"] = stats.get("dropped_events", 0) + dropped
+        session.proctoring_stats = stats
+    if accepted or dropped:
         await db.flush()
-        all_events = (
-            (await db.execute(select(ProctorEvent).where(ProctorEvent.session_id == session_id))).scalars().all()
-        )
-        session.proctoring_concern, session.proctoring_reasons = summarize(all_events)
+        await refresh_summary(db, session, now)
         await db.flush()
     return ProctorBatchResult(accepted=accepted)
 
@@ -149,12 +182,13 @@ async def get_proctoring_report(
 ) -> ProctoringReport:
     """Advisory summary and event timeline for a viva (teacher who owns the subject, or admin)."""
     session = await _teacher_session(db, current_user, session_id)
+    turns = (await db.execute(select(Turn).where(Turn.session_id == session_id))).scalars().all()
     events = (
         (
             await db.execute(
                 select(ProctorEvent)
                 .where(ProctorEvent.session_id == session_id)
-                .order_by(ProctorEvent.offset_ms, ProctorEvent.created_at)
+                .order_by(ProctorEvent.occurred_at, ProctorEvent.offset_ms, ProctorEvent.created_at)
             )
         )
         .scalars()
@@ -162,8 +196,15 @@ async def get_proctoring_report(
     )
     return ProctoringReport(
         session_id=session.id,
+        mode=session.proctoring_mode,
         started_at=session.proctoring_started_at,
+        window_started_at=window_start_of(turns),
         concern=session.proctoring_concern,
+        coverage=session.proctoring_coverage,
+        coverage_level=coverage_level(
+            session.proctoring_mode, session.proctoring_started_at, session.proctoring_coverage
+        ),
+        face_visible=face_visible_share(session),
         reasons=session.proctoring_reasons or [],
         events=[
             ProctorEventOut.model_validate(e).model_copy(update={"has_snapshot": bool(e.snapshot_path)}) for e in events

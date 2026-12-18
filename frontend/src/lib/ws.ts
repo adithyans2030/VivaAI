@@ -2,7 +2,28 @@
  * Typed VivaIQ WebSocket Client for Real-time Voice Viva Voce
  */
 
-export type WSClientEventType = "audio_chunk" | "speech_end" | "repeat_question" | "end_session" | "ping";
+export type WSClientEventType =
+  | "audio_chunk"
+  | "speech_end"
+  | "repeat_question"
+  | "end_session"
+  | "ping"
+  | "ready"
+  | "proctor_heartbeat";
+
+/** Sent every ~15 s while proctoring runs; the server works out coverage from these (see proctoring_monitor.py). */
+export interface ProctorHeartbeat {
+  /** Random per page load: a new run tells the server the page (and its clock) restarted. */
+  run: string;
+  offset_ms: number;
+  camera: boolean;
+  detector: boolean;
+  visible: boolean;
+  fullscreen: boolean;
+  /** Frames analysed since the previous heartbeat, and how many showed exactly one face. */
+  frames: number;
+  face_frames: number;
+}
 
 export type WSServerEventType =
   | "state_change"
@@ -238,6 +259,13 @@ export class VivaWebSocketClient {
           payload: { turn_id: turnId },
         })
       );
+    }
+  }
+
+  /** Dropped while the socket is down: the server counts that time as unmonitored, which is accurate. */
+  sendProctorHeartbeat(heartbeat: ProctorHeartbeat) {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: "proctor_heartbeat", payload: heartbeat }));
     }
   }
 

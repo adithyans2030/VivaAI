@@ -47,6 +47,45 @@ export interface Subject {
   description: string;
   teacher_id: string;
   document_count?: number;
+  /** off: no proctoring. advisory (default): recorded for the teacher. required (opt-in): each new question waits for it. */
+  proctoring_mode: ProctoringMode;
+  /** School / discipline: sets how the examiner puts its questions (e.g. IRAC fact patterns for Law). */
+  school: School;
+  /** Programme, e.g. "BA LLB"; may be empty. */
+  program: string;
+}
+
+export type ProctoringMode = "off" | "advisory" | "required";
+
+export type School =
+  | "general"
+  | "sciences_engineering"
+  | "commerce_management"
+  | "law"
+  | "social_sciences_humanities"
+  | "architecture_education";
+
+export const SCHOOL_LABELS: Record<School, string> = {
+  general: "General",
+  sciences_engineering: "Sciences & Engineering",
+  commerce_management: "Commerce & Management",
+  law: "Law",
+  social_sciences_humanities: "Social Sciences & Humanities",
+  architecture_education: "Architecture & Education",
+};
+
+export const BLOOM_LEVEL_NAMES: Record<number, string> = {
+  1: "Remember",
+  2: "Understand",
+  3: "Apply",
+  4: "Analyze",
+  5: "Evaluate",
+  6: "Create",
+};
+
+/** "L4 Analyze", or "" for a question with no level (warm-up, fallback, or an older viva). */
+export function bloomLabel(level?: number | null): string {
+  return level != null && BLOOM_LEVEL_NAMES[level] ? `L${level} ${BLOOM_LEVEL_NAMES[level]}` : "";
 }
 
 export interface DocumentItem {
@@ -72,6 +111,8 @@ export interface Turn {
   question_text: string;
   question_type: string;
   topic: string;
+  /** Bloom's taxonomy level 1-6; null for the warm-up, a fallback question, or an older viva. */
+  bloom_level?: number | null;
   source_references?: Array<{ source?: string; page?: number; excerpt?: string }>;
   prompt_version?: string;
   transcript?: string;
@@ -107,6 +148,12 @@ export interface VivaSession {
   proctoring_started_at?: string | null;
   proctoring_concern?: ProctorConcern | null;
   proctoring_reasons?: string[] | null;
+  /** Mode the viva was taken under; null for vivas from before modes existed. */
+  proctoring_mode?: ProctoringMode | null;
+  /** Share of the viva during which proctoring was confirmed running, 0..1 (teacher-only). */
+  proctoring_coverage?: number | null;
+  /** full | partial | none, from the server's thresholds; null when not applicable. */
+  proctoring_coverage_level?: CoverageLevel | null;
   /** Set when the viva was started from a Moodle activity; its score goes to that activity's gradebook. */
   lti_resource_link_id?: string | null;
   lti_grade_synced_at?: string | null;
@@ -120,6 +167,7 @@ export interface VivaSession {
 }
 
 export type ProctorConcern = "none" | "low" | "medium" | "high";
+export type CoverageLevel = "full" | "partial" | "none";
 export type ProctorKind =
   | "started"
   | "camera_unavailable"
@@ -130,7 +178,9 @@ export type ProctorKind =
   | "window_blur"
   | "fullscreen_exit"
   | "copy_paste"
-  | "extended_display";
+  | "extended_display"
+  /** Recorded by the server, never sent by the browser: a stretch with no working proctoring. */
+  | "unmonitored";
 
 /** What the student's browser reports. Snapshots are JPEG base64 without the data: prefix. */
 export interface ProctorEventIn {
@@ -149,13 +199,23 @@ export interface ProctorEvent {
   duration_ms: number | null;
   detail: Record<string, string | number | boolean> | null;
   has_snapshot: boolean;
+  /** Server-estimated time, and the question open at that moment (null for older events). */
+  occurred_at: string | null;
+  turn_number: number | null;
   created_at: string;
 }
 
 export interface ProctoringReport {
   session_id: string;
+  mode: ProctoringMode | null;
   started_at: string | null;
+  /** When the first question was asked; timeline times count from here. */
+  window_started_at: string | null;
   concern: ProctorConcern | null;
+  coverage: number | null;
+  coverage_level: CoverageLevel | null;
+  /** Share of analysed frames that showed exactly one face (null until enough frames). */
+  face_visible: number | null;
   reasons: string[];
   events: ProctorEvent[];
   disclaimer: string;
@@ -378,9 +438,26 @@ class ApiClient {
     return this.request<Subject[]>("/subjects");
   }
 
-  async createSubject(data: { name: string; code: string; description: string }): Promise<Subject> {
+  async createSubject(data: {
+    name: string;
+    code: string;
+    description: string;
+    school?: School;
+    program?: string;
+    proctoring_mode?: ProctoringMode;
+  }): Promise<Subject> {
     return this.request<Subject>("/subjects", {
       method: "POST",
+      body: JSON.stringify(data),
+    });
+  }
+
+  async updateSubject(
+    id: string,
+    data: Partial<Pick<Subject, "name" | "code" | "description" | "school" | "program" | "proctoring_mode">>,
+  ): Promise<Subject> {
+    return this.request<Subject>(`/subjects/${id}`, {
+      method: "PUT",
       body: JSON.stringify(data),
     });
   }

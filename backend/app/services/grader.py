@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from app.core.logging import logger
 from app.schemas.turn import GraderResult, RubricBreakdown
+from app.services.bloom import BLOOM_LEVELS, get_discipline, grading_weights, level_label
 from app.services.llm import get_role_llm_provider
 
 PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
@@ -16,7 +17,7 @@ class GraderService:
 
     def __init__(
         self,
-        prompt_version: str = "v2",
+        prompt_version: str = "v3",
         llm_provider: Optional[Any] = None,
     ):
         self.prompt_version = prompt_version
@@ -53,8 +54,14 @@ class GraderService:
         student_answer: str,
         expected_key_points: List[str],
         retrieved_context: str = "",
+        bloom_level: Optional[int] = None,
+        discipline: Optional[str] = None,
     ) -> GraderResult:
-        """Grade student answer against course ground-truth with repair prompting on JSON failure."""
+        """Grade student answer against course ground-truth with repair prompting on JSON failure.
+
+        bloom_level sets what a good answer must do and how the four criteria are weighted;
+        None (the warm-up, or a fallback question) uses the standard weights.
+        """
         answer_clean = student_answer.strip()
 
         # Handle empty answer
@@ -109,6 +116,14 @@ class GraderService:
         prompt = prompt.replace("{{retrieved_context}}", retrieved_context or "General curriculum standard")
         prompt = prompt.replace("{{question_text}}", question_text)
         prompt = prompt.replace("{{expected_key_points}}", points_text)
+        level = BLOOM_LEVELS.get(bloom_level) if bloom_level is not None else None
+        prompt = prompt.replace("{{discipline_label}}", get_discipline(discipline).label)
+        prompt = prompt.replace("{{bloom_label}}", level_label(bloom_level) or "Not set")
+        prompt = prompt.replace(
+            "{{bloom_good_answer}}",
+            level.good_answer if level else "Answers the question accurately and explains the reasoning.",
+        )
+        # The student's answer goes in last, so text in it can never fill another placeholder.
         prompt = prompt.replace("{{student_answer}}", answer_clean)
 
         parsed: Optional[Dict[str, Any]] = None
@@ -152,9 +167,13 @@ class GraderService:
         clarity = parsed["clarity"]
         depth = parsed["depth"]
 
-        # Recompute score_0_10 strictly according to weighted rubric formula (WS-6 Rubric Consistency)
-        # Formula: (correctness * 0.40) + (completeness * 0.25) + (clarity * 0.15) + (depth * 0.20)
-        computed_score = (correctness * 0.40) + (completeness * 0.25) + (clarity * 0.15) + (depth * 0.20)
+        # Recompute score_0_10 strictly from the weighted rubric (WS-6 Rubric Consistency). The weights
+        # depend on the Bloom's level; with no level: correctness 0.40, completeness 0.25, clarity 0.15,
+        # depth 0.20.
+        w_correct, w_complete, w_clarity, w_depth = grading_weights(bloom_level)
+        computed_score = (
+            (correctness * w_correct) + (completeness * w_complete) + (clarity * w_clarity) + (depth * w_depth)
+        )
         score_0_10 = round(max(0.0, min(10.0, computed_score)), 1)
 
         rubric = RubricBreakdown(

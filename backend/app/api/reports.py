@@ -22,7 +22,9 @@ from app.schemas.report import (
     TeacherOverrideRequest,
 )
 from app.schemas.turn import TurnResponse
+from app.services.bloom import level_label
 from app.services.lti import schedule_grade_sync
+from app.services.proctoring_monitor import coverage_text
 from app.services.report_pdf import build_session_pdf
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -220,6 +222,8 @@ async def override_score_or_flag(
 
 
 def _proctoring_label(session: VivaSession) -> str:
+    if session.proctoring_mode == "off":
+        return "Proctoring off"
     if session.proctoring_started_at is None:
         return "Not proctored"
     return session.proctoring_concern or "none"
@@ -261,6 +265,7 @@ async def export_session_csv(
             "Register Number",
             "Student",
             "Turn #",
+            "Bloom's Level",
             "Topic",
             "Question",
             "Student Transcript",
@@ -278,6 +283,7 @@ async def export_session_csv(
             [
                 *student_cells,
                 turn.turn_number,
+                level_label(turn.bloom_level),
                 turn.topic,
                 turn.question_text,
                 turn.transcript or "",
@@ -291,6 +297,7 @@ async def export_session_csv(
 
     writer.writerow([])
     writer.writerow(["Proctoring concern (Advisory)", _proctoring_label(session)])
+    writer.writerow(["Proctoring coverage (Advisory)", coverage_text(session)])
     for reason in session.proctoring_reasons or []:
         writer.writerow(["Proctoring reason (Advisory)", reason])
 

@@ -14,11 +14,9 @@ from app.models.subject import Subject
 from app.models.turn import Turn
 from app.models.user import User
 from app.schemas.turn import GraderResult, RubricBreakdown
+from app.services.bloom import ANGLES_BY_LEVEL, BLOOM_LEVELS
 from app.services.examiner import (
     FALLBACK_QUESTIONS,
-    QUESTION_ANGLES,
-    TYPES_STRONG,
-    TYPES_STRUGGLING,
     ExaminerService,
     is_repeat,
 )
@@ -142,18 +140,24 @@ def _question(text: str, topic: str = "Topic") -> Dict[str, Any]:
     return {"topic": topic, "question_type": "conceptual", "question_text": text, "expected_key_points": ["a", "b"]}
 
 
-def test_question_type_is_random_within_the_band_and_never_repeats_back_to_back() -> None:
+def test_question_type_suits_the_bloom_level_and_never_repeats_back_to_back() -> None:
     examiner = ExaminerService(llm_provider=MockLLMProvider(), rng=random.Random(7))
-    strong = {examiner.determine_next_question_type(3, 9.0, ["warmup", "why"]) for _ in range(200)}
-    assert strong <= set(TYPES_STRONG) and "why" not in strong and len(strong) >= 3
+    analyze = {examiner.determine_next_question_type(3, 4, ["warmup", "why"]) for _ in range(200)}
+    assert analyze == set(BLOOM_LEVELS[4].question_types) - {"why"}
 
-    weak = {examiner.determine_next_question_type(3, 3.0, ["warmup", "conceptual"]) for _ in range(200)}
-    assert weak <= set(TYPES_STRUGGLING) and "conceptual" not in weak
+    understand = {examiner.determine_next_question_type(3, 2, ["warmup", "conceptual"]) for _ in range(200)}
+    assert understand == {"why"}
 
-    # A type already used twice in the last three questions is rested.
-    rested = {examiner.determine_next_question_type(5, 9.0, ["warmup", "why", "why", "what_if"]) for _ in range(200)}
-    assert "why" not in rested and "what_if" not in rested
-    assert examiner.determine_next_question_type(1, 7.0, []) == "warmup"
+    # A type already used twice in the last three questions is rested; probes do not count.
+    rested = {
+        examiner.determine_next_question_type(5, 4, ["warmup", "why", "probe", "why", "what_if"]) for _ in range(200)
+    }
+    assert rested == {"compare_contrast"}
+
+    # A level with a single type uses it even straight after itself.
+    assert examiner.determine_next_question_type(4, 5, ["warmup", "evaluate"]) == "evaluate"
+    assert examiner.determine_next_question_type(4, 6, ["warmup", "create"]) == "create"
+    assert examiner.determine_next_question_type(1, 3, []) == "warmup"
 
 
 def test_warmups_vary_but_always_ask_for_an_introduction() -> None:
@@ -226,7 +230,8 @@ async def test_question_is_seeded_from_unused_material_with_history_in_prompt(ma
     prompt = llm.prompts[0]
     assert "- What is topic0 used for?" in prompt  # earlier questions are shown to the model
     assert "Section 5" in prompt
-    assert any(angle in prompt for angle in QUESTION_ANGLES)
+    assert any(angle in prompt for angle in ANGLES_BY_LEVEL[2])  # no graded history: start at L2
+    assert q.bloom_level == 2
     assert q.question_type != "conceptual"  # not the previous type again
 
 
