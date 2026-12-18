@@ -19,8 +19,9 @@ class OllamaProvider(BaseLLMProvider):
         base_url: Optional[str] = None,
         model: Optional[str] = None,
         transport: Optional[httpx.AsyncBaseTransport] = None,
+        temperature: Optional[float] = None,
     ):
-        super().__init__(transport=transport, timeout=60.0)
+        super().__init__(transport=transport, timeout=60.0, temperature=temperature)
         self.base_url = (base_url or settings.OLLAMA_BASE_URL).rstrip("/")
         self.model = model or settings.OLLAMA_MODEL
 
@@ -28,6 +29,8 @@ class OllamaProvider(BaseLLMProvider):
         payload: Dict[str, Any] = {"model": self.model, "prompt": prompt, "stream": False, **extra}
         if system:
             payload["system"] = system
+        if self.temperature is not None:
+            payload["options"] = {"temperature": self.temperature}
         return payload
 
     async def generate_text(self, prompt: str, system: Optional[str] = None) -> str:

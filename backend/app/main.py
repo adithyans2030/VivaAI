@@ -125,6 +125,8 @@ async def readiness_check() -> dict:
         "environment": settings.ENVIRONMENT,
         "demo_mode": settings.DEMO_MODE,
         "llm_provider": settings.LLM_PROVIDER,
+        "examiner_llm": f"{settings.llm_provider_for('examiner')}:{settings.llm_model_for('examiner')}",
+        "grader_llm": f"{settings.llm_provider_for('grader')}:{settings.llm_model_for('grader')}",
         "stt_provider": settings.STT_PROVIDER,
         "stt_model_loaded": stt_model_loaded,
         "stt_active_device": stt_device,

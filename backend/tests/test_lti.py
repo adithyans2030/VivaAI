@@ -215,6 +215,8 @@ async def test_second_launch_reuses_the_account(
     _query(await _launch(client, moodle, email="grace.h@university.edu", **custom))
     users = (await db_session.execute(select(User).where(User.role == UserRole.STUDENT))).scalars().all()
     assert len(users) == 1
+    await db_session.refresh(users[0])
+    assert users[0].email == "grace.h@university.edu"  # follows Moodle
     assert len((await db_session.execute(select(LtiUserLink))).scalars().all()) == 1
 
 
@@ -261,6 +263,29 @@ async def test_invalid_launch_claims_are_refused(client: AsyncClient, moodle: Fa
     res = await _launch(client, moodle, **claims)
     assert res.status_code in (400, 403), res.text
     assert message in res.text
+
+
+async def test_unusable_moodle_email_is_refused_not_stored(
+    client: AsyncClient, moodle: FakeMoodle, db_session: AsyncSession
+) -> None:
+    # Reserved domains (.test, localhost) fail the email check every API response applies; an account
+    # created with one used to answer every request with a 500.
+    res = await _launch(client, moodle, email="ada@moodle.test")
+    assert res.status_code == 403 and "cannot be used" in res.text
+    assert (await db_session.execute(select(User))).first() is None
+
+
+async def test_linked_account_keeps_its_email_when_moodle_sends_a_bad_one(
+    client: AsyncClient, moodle: FakeMoodle, db_session: AsyncSession, teacher_user: User
+) -> None:
+    subject = await _subject(db_session, teacher_user)
+    custom = {lti.LTI + "custom": {"subject_id": subject.id}}
+    _query(await _launch(client, moodle, **custom))
+    _query(await _launch(client, moodle, email="grace@localhost", **custom))
+    user = (await db_session.execute(select(User).where(User.role == UserRole.STUDENT))).scalar_one()
+    await db_session.refresh(user)
+    assert user.email == "grace@university.edu"
+    assert (await client.get(f"{API}/auth/me")).status_code == 200
 
 
 async def test_expired_token_is_refused(client: AsyncClient, moodle: FakeMoodle) -> None:
@@ -464,6 +489,41 @@ async def test_teacher_sends_grade_to_moodle(
     assert body["gradingProgress"] == "FullyGraded"
 
 
+async def test_score_in_the_same_second_is_retried(
+    client: AsyncClient, moodle: FakeMoodle, db_session: AsyncSession, teacher_user: User, monkeypatch
+) -> None:
+    monkeypatch.setattr(lti, "SCORE_RETRY_DELAY_SECONDS", 0)
+    session = await _completed_lti_session(client, moodle, db_session, teacher_user, 7.0)
+    replies = iter([httpx.Response(409, text="Refusing score with an earlier timestamp"), httpx.Response(200)])
+    handler = moodle.handler
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        if "/scores" in str(request.url):
+            moodle.requests.append(request)
+            return next(replies)
+        return handler(request)
+
+    monkeypatch.setattr(moodle, "handler", flaky)
+    res = await client.post(f"{API}/lti/sessions/{session.id}/grade", headers=_bearer(teacher_user))
+    assert res.json()["error"] is None
+    assert sum("/scores" in str(r.url) for r in moodle.requests) == 2
+
+
+async def test_newer_grade_in_moodle_is_reported_not_overwritten(
+    client: AsyncClient, moodle: FakeMoodle, db_session: AsyncSession, teacher_user: User, monkeypatch
+) -> None:
+    monkeypatch.setattr(lti, "SCORE_RETRY_DELAY_SECONDS", 0)
+    session = await _completed_lti_session(client, moodle, db_session, teacher_user, 7.0)
+    handler = moodle.handler
+    monkeypatch.setattr(
+        moodle,
+        "handler",
+        lambda r: httpx.Response(409, text="earlier timestamp") if "/scores" in str(r.url) else handler(r),
+    )
+    res = await client.post(f"{API}/lti/sessions/{session.id}/grade", headers=_bearer(teacher_user))
+    assert "newer grade" in res.json()["error"]
+
+
 async def test_grade_column_is_created_when_moodle_has_none(
     client: AsyncClient, moodle: FakeMoodle, db_session: AsyncSession, teacher_user: User
 ) -> None:
@@ -514,6 +574,18 @@ async def test_config_lists_moodle_registration_values(client: AsyncClient, mood
     assert body["enabled"] is True
     assert body["initiate_login_url"] == "https://api.viva.test/api/v1/lti/login"
     assert body["public_keyset_url"] == "https://api.viva.test/api/v1/lti/jwks"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("1", ["1"]), ("1,2", ["1", "2"]), ('["3", "4"]', ["3", "4"]), ("[5]", ["5"]), ("", [])],
+)
+def test_deployment_ids_from_environment(monkeypatch, raw: str, expected: list) -> None:
+    """Read the way the server reads it: pydantic-settings JSON-decodes "1" to the number 1."""
+    from app.core.config import Settings
+
+    monkeypatch.setenv("LTI_DEPLOYMENT_IDS", raw)
+    assert Settings().LTI_DEPLOYMENT_IDS == expected
 
 
 def test_deployment_ids_accept_comma_lists() -> None:

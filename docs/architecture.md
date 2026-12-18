@@ -38,13 +38,32 @@ Protocol details: [websocket-protocol.md](websocket-protocol.md). REST: [api-ref
 | `ws/` | WebSocket handler and connection manager (buffers, one connection per session) |
 | `services/` | All business logic: `examiner`, `grader`, `session_state` (orchestrator), `authenticity`, `rag`, `stt`, `tts`, `llm/`, `retention`, `audio_conversion`, `auth_state` (revocation, tickets, rate limits), `report_pdf` |
 | `models/`, `schemas/` | SQLAlchemy 2 models and Pydantic v2 schemas |
-| `prompts/v1/` | Versioned prompt templates; the version is stored on every turn |
+| `prompts/v1/`, `prompts/v2/` | Versioned prompt templates (v2 is current); the version is stored on every turn |
 | `scripts/` | Seeding and authenticity calibration |
 
 **Provider pattern.** LLM, STT and TTS each have an abstract base and implementations chosen by config
 (`LLM_PROVIDER`, `STT_PROVIDER`, `TTS_PROVIDER`). Switching Ollama → Gemini is a config change only.
 LLM providers share retry-with-backoff and support JSON mode and token streaming. Mock providers exist for
 tests and demos and are refused outside `DEMO_MODE`/testing.
+
+**Examiner and grader models.** Asking and grading are separate roles, each with its own provider, model and
+temperature (`EXAMINER_LLM_PROVIDER` / `EXAMINER_MODEL` / `EXAMINER_TEMPERATURE`, and the same for `GRADER_`).
+Left blank they use `LLM_PROVIDER` and its model. Using a different model for each role means no model marks
+questions it wrote itself, and lets a fast local model ask while a stronger one grades. The examiner runs hot
+(0.9 by default) for variety, the grader cold (0.1) for consistent marks. `GET /ready` reports both.
+
+**Unpredictable questions.** Students should not be able to memorise a question list. Each question:
+- starts from a randomly chosen chunk of the subject's material that this session has not used yet, plus the
+  chunks most similar to it, so questions range over the whole syllabus;
+- has a type (conceptual, application, why, what-if, compare) drawn at random from those suited to the
+  running score, never the same type twice in a row;
+- carries a randomly chosen framing (scenario, trade-off, prediction, misconception, ...);
+- is generated with all earlier questions of the session in the prompt. A near-repeat (by word overlap) is
+  regenerated once from different material, and then replaced by a fallback question.
+
+Warm-ups and fallbacks are drawn from pools too. Randomness comes from the operating system, so a session cannot
+be replayed from a seed. The examiner's expected key points are stored on the turn (never sent to the student), and
+the grader marks against them and the source excerpts.
 
 **Background work.** Document ingestion runs as an asyncio task after upload; parsing, chunking and embedding run
 in worker threads so live vivas stay responsive. At startup the backend indexes any completed document missing from

@@ -4,7 +4,7 @@ import logging
 import secrets
 from functools import lru_cache
 from pathlib import Path
-from typing import List, Literal, Optional, Union
+from typing import Any, List, Literal, Optional, Union
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -66,6 +66,18 @@ class Settings(BaseSettings):
     GROK_API_KEY: str = ""
     GROK_MODEL: str = "grok-beta"
 
+    # Separate models for the two jobs. The examiner (asks questions) and the grader (scores
+    # answers) each fall back to LLM_PROVIDER and that provider's model when left empty, so a
+    # fast local model can ask while a stronger one grades, and no model grades its own questions.
+    EXAMINER_LLM_PROVIDER: Optional[Literal["ollama", "gemini", "grok", "mock"]] = None
+    EXAMINER_MODEL: str = ""
+    # High: varied, less predictable questions.
+    EXAMINER_TEMPERATURE: float = 0.9
+    GRADER_LLM_PROVIDER: Optional[Literal["ollama", "gemini", "grok", "mock"]] = None
+    GRADER_MODEL: str = ""
+    # Low: the same answer gets the same score.
+    GRADER_TEMPERATURE: float = 0.1
+
     # STT Configuration
     STT_PROVIDER: Literal["whisper", "mock"] = "whisper"
     WHISPER_MODEL: str = "base.en"
@@ -110,13 +122,48 @@ class Settings(BaseSettings):
     # Send each completed viva's score to the Moodle gradebook (and again after a teacher override).
     LTI_SEND_GRADES: bool = True
 
+    @field_validator("EXAMINER_LLM_PROVIDER", "GRADER_LLM_PROVIDER", mode="before")
+    @classmethod
+    def empty_provider_is_unset(cls, v: Any) -> Any:
+        # EXAMINER_LLM_PROVIDER= (blank in .env) means "use LLM_PROVIDER".
+        return None if isinstance(v, str) and not v.strip() else v
+
+    @field_validator("EXAMINER_TEMPERATURE", "GRADER_TEMPERATURE")
+    @classmethod
+    def temperature_in_range(cls, v: float) -> float:
+        if not 0.0 <= v <= 2.0:
+            raise ValueError("LLM temperatures must be between 0.0 and 2.0.")
+        return v
+
+    def llm_provider_for(self, role: Literal["examiner", "grader"]) -> str:
+        """The provider name a role uses: its own setting, else LLM_PROVIDER."""
+        own = self.EXAMINER_LLM_PROVIDER if role == "examiner" else self.GRADER_LLM_PROVIDER
+        return own or self.LLM_PROVIDER
+
+    def llm_model_for(self, role: Literal["examiner", "grader"]) -> str:
+        """The model a role uses: its own setting, else the default model of its provider."""
+        own = self.EXAMINER_MODEL if role == "examiner" else self.GRADER_MODEL
+        if own:
+            return own
+        return {
+            "ollama": self.OLLAMA_MODEL,
+            "gemini": self.GEMINI_MODEL,
+            "grok": self.GROK_MODEL,
+        }.get(self.llm_provider_for(role), "mock")
+
     @property
     def lti_enabled(self) -> bool:
         return bool(self.LTI_ISSUER and self.LTI_CLIENT_ID)
 
     @field_validator("LTI_DEPLOYMENT_IDS", mode="before")
     @classmethod
-    def assemble_deployment_ids(cls, v: Union[str, List[str]]) -> List[str]:
+    def assemble_deployment_ids(cls, v: Any) -> List[str]:
+        # pydantic-settings JSON-decodes list settings read from the environment, so a single Moodle
+        # deployment id such as LTI_DEPLOYMENT_IDS=1 arrives as the number 1, not "1".
+        if v is None:
+            return []
+        if isinstance(v, (int, float)):
+            return [str(v)]
         if isinstance(v, str):
             v = v.strip()
             if v.startswith("["):
@@ -189,11 +236,16 @@ class Settings(BaseSettings):
                     "STT_PROVIDER='mock' is only permitted when ENVIRONMENT='testing' or DEMO_MODE=True. "
                     "Set STT_PROVIDER='whisper' or configure DEMO_MODE=True."
                 )
-            if self.LLM_PROVIDER == "mock":
-                raise ValueError(
-                    "LLM_PROVIDER='mock' is only permitted when ENVIRONMENT='testing' or DEMO_MODE=True. "
-                    "Set LLM_PROVIDER to 'ollama', 'gemini', or 'grok', or configure DEMO_MODE=True."
-                )
+            for name, value in (
+                ("LLM_PROVIDER", self.LLM_PROVIDER),
+                ("EXAMINER_LLM_PROVIDER", self.EXAMINER_LLM_PROVIDER),
+                ("GRADER_LLM_PROVIDER", self.GRADER_LLM_PROVIDER),
+            ):
+                if value == "mock":
+                    raise ValueError(
+                        f"{name}='mock' is only permitted when ENVIRONMENT='testing' or DEMO_MODE=True. "
+                        f"Set {name} to 'ollama', 'gemini', or 'grok', or configure DEMO_MODE=True."
+                    )
 
         return self
 

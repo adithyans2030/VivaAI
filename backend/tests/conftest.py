@@ -10,6 +10,15 @@ os.environ["ALLOW_SELF_REGISTRATION"] = "true"
 os.environ["DEMO_MODE"] = "true"
 os.environ["STT_PROVIDER"] = "mock"
 os.environ["LLM_PROVIDER"] = "mock"
+# Per-role models in a developer's .env would otherwise send test questions to a real model.
+os.environ["EXAMINER_LLM_PROVIDER"] = ""
+os.environ["EXAMINER_MODEL"] = ""
+os.environ["GRADER_LLM_PROVIDER"] = ""
+os.environ["GRADER_MODEL"] = ""
+# A developer's .env may point at a Moodle sandbox; tests that need LTI configure it themselves.
+os.environ["LTI_ISSUER"] = ""
+os.environ["LTI_CLIENT_ID"] = ""
+os.environ["LTI_DEPLOYMENT_IDS"] = ""
 
 # Keep uploads, recordings and the vector store out of the real ./data directory.
 os.environ["DATA_DIR"] = tempfile.mkdtemp(prefix="vivaiq-test-data-")
@@ -55,7 +64,8 @@ def anyio_backend():
 @pytest.fixture(autouse=True)
 async def setup_test_db() -> AsyncGenerator[None, None]:
     """Create all tables before each test and enforce mock providers for fast, deterministic CI."""
-    import app.services.llm as llm_module
+    import app.services.examiner as examiner_module
+    import app.services.grader as grader_module
     import app.services.stt as stt_module
     from app.core.config import settings
 
@@ -68,7 +78,8 @@ async def setup_test_db() -> AsyncGenerator[None, None]:
     settings.DEMO_MODE = True
     settings.LLM_PROVIDER = "mock"
     settings.STT_PROVIDER = "mock"
-    llm_module._llm_instance = None
+    examiner_module._examiner_instance = None
+    grader_module._grader_instance = None
     stt_module._stt_instance = None
 
     async with test_engine.begin() as conn:
@@ -81,7 +92,8 @@ async def setup_test_db() -> AsyncGenerator[None, None]:
     settings.DEMO_MODE = prev_demo
     settings.LLM_PROVIDER = prev_llm
     settings.STT_PROVIDER = prev_stt
-    llm_module._llm_instance = None
+    examiner_module._examiner_instance = None
+    grader_module._grader_instance = None
     stt_module._stt_instance = None
 
 

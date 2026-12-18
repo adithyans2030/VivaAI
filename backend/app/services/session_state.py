@@ -81,6 +81,9 @@ class VivaSessionOrchestrator:
                 "question": last_turn.question_text,
                 "answer": last_turn.transcript or "",
                 "type": last_turn.followup_type,
+                "topic": last_turn.topic,
+                # The probe digs into the same material, so the grader marks it against that.
+                "source_references": last_turn.source_references or [],
             }
 
         # Formulate next question adaptively
@@ -92,6 +95,9 @@ class VivaSessionOrchestrator:
             covered_topics=covered_topics,
             current_running_score=avg_score,
             followup_context=followup_context,
+            previous_question_types=[t.question_type for t in session.turns],
+            previous_questions=[t.question_text for t in session.turns],
+            used_sources=[ref for t in session.turns for ref in (t.source_references or [])],
         )
 
         # Update session status
@@ -108,6 +114,7 @@ class VivaSessionOrchestrator:
             question_type=gen_q.question_type,
             topic=gen_q.topic,
             source_references=gen_q.source_references,
+            expected_key_points=gen_q.expected_key_points,
             prompt_version=self.examiner.prompt_version,
         )
         db.add(new_turn)
@@ -152,10 +159,11 @@ class VivaSessionOrchestrator:
         turn.audio_duration_seconds = audio_duration_seconds
 
         # 1. Rubric Grading via LLM with full grounded context injection (WS-6)
-        expected_points = [ref.get("text", "") for ref in (turn.source_references or [])]
-        retrieved_context = "\n\n".join(
-            ref.get("text", "") for ref in (turn.source_references or []) if ref.get("text")
-        )
+        # Source references hold the material as "excerpt" ("text" in sessions from older versions).
+        reference_chunks = [str(ref.get("excerpt") or ref.get("text") or "") for ref in (turn.source_references or [])]
+        reference_chunks = [c for c in reference_chunks if c]
+        expected_points = list(turn.expected_key_points or [])
+        retrieved_context = "\n\n".join(reference_chunks)
         grade_res = await self.grader.grade_answer(
             subject_name=session.subject.name if session.subject else "Subject",
             question_text=turn.question_text,
@@ -178,7 +186,6 @@ class VivaSessionOrchestrator:
         turn.followup_type = grade_res.followup_type
 
         # 2. Advisory Authenticity Analysis (Strictly non-punitive)
-        reference_chunks = [ref.get("text", "") for ref in (turn.source_references or [])]
         core_turns = [t for t in session.turns if t.question_type == "conceptual" and t.score_0_10 is not None]
         core_avg = sum(t.score_0_10 or 0.0 for t in core_turns) / len(core_turns) if core_turns else None
 

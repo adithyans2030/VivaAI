@@ -25,6 +25,7 @@ import httpx
 import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,6 +64,8 @@ LAUNCH_TTL_SECONDS = 8 * 3600
 JWKS_CACHE_SECONDS = 3600
 CLOCK_LEEWAY_SECONDS = 60
 SCORE_MAXIMUM = 10.0
+# Moodle timestamps grades in whole seconds; a resend must land in a later second.
+SCORE_RETRY_DELAY_SECONDS = 1.1
 STATE_COOKIE_PREFIX = "vivaiq_lti_state_"
 
 
@@ -342,6 +345,20 @@ def _full_name(claims: Dict[str, Any]) -> str:
     return name[:255] if len(name) >= 2 else "Moodle user"
 
 
+_email_adapter: TypeAdapter[str] = TypeAdapter(EmailStr)
+
+
+def _valid_email(email: str) -> Optional[str]:
+    """`email` if VivaIQ accepts it (the same check its API responses apply), else None."""
+    if not email:
+        return None
+    try:
+        _email_adapter.validate_python(email)
+    except ValidationError:
+        return None
+    return email
+
+
 def _register_number(claims: Dict[str, Any]) -> Optional[str]:
     """Moodle sends the user's ID number as lis.person_sourcedid; a custom parameter may override it."""
     custom = claims.get(LTI + "custom") or {}
@@ -370,12 +387,20 @@ async def provision_user(db: AsyncSession, claims: Dict[str, Any]) -> User:
     if link:
         user = (await db.execute(select(User).where(User.id == link.user_id))).scalar_one_or_none()
 
-    email = (claims.get("email") or "").strip().lower()
+    raw_email = (claims.get("email") or "").strip().lower()
+    email = _valid_email(raw_email)
     if user is None:
-        if not email:
+        if not raw_email:
             raise LtiError(
                 "Moodle did not share your email address. Ask the Moodle administrator to set "
                 "'Share launcher's email with tool' to Always for VivaIQ.",
+                403,
+            )
+        if not email:
+            # Every API response validates the account's email, so an account with this one would be unusable.
+            raise LtiError(
+                f"Your Moodle email address ({raw_email}) cannot be used by VivaIQ. "
+                "Ask the Moodle administrator to give your account a valid email address.",
                 403,
             )
         user = (await db.execute(select(User).where(func.lower(User.email) == email))).scalar_one_or_none()
@@ -400,6 +425,12 @@ async def provision_user(db: AsyncSession, claims: Dict[str, Any]) -> User:
         else:
             link.user_id = user.id
         await db.flush()
+
+    elif email and email != user.email.lower():
+        # Moodle is the source of identity for linked accounts: follow an email change if the address is free.
+        taken = (await db.execute(select(User.id).where(func.lower(User.email) == email, User.id != user.id))).first()
+        if not taken:
+            user.email = email
 
     if not user.is_active:
         raise LtiError("Your VivaIQ account is disabled. Contact your teacher or administrator.", 403)
@@ -657,20 +688,33 @@ async def _send_grade(db: AsyncSession, session: VivaSession) -> None:
     if user_link is None:
         raise LtiError("The student has no Moodle account linked to VivaIQ.", 409)
 
+    score = max(0.0, min(SCORE_MAXIMUM, float(session.total_score)))
     async with http_client() as client:
         lineitem = await _ensure_lineitem(client, link)
         token = await _access_token(client, [SCOPE_SCORE])
-        res = await client.post(
-            _scores_url(lineitem),
-            json={
-                "userId": user_link.lti_sub,
-                "scoreGiven": max(0.0, min(SCORE_MAXIMUM, float(session.total_score))),
-                "scoreMaximum": SCORE_MAXIMUM,
-                "activityProgress": "Completed",
-                "gradingProgress": "FullyGraded",
-                "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
-            },
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/vnd.ims.lis.v1.score+json"},
+        for attempt in range(2):
+            res = await client.post(
+                _scores_url(lineitem),
+                json={
+                    "userId": user_link.lti_sub,
+                    "scoreGiven": score,
+                    "scoreMaximum": SCORE_MAXIMUM,
+                    "activityProgress": "Completed",
+                    "gradingProgress": "FullyGraded",
+                    "timestamp": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+                },
+                headers={"Authorization": f"Bearer {token}", "Content-Type": "application/vnd.ims.lis.v1.score+json"},
+            )
+            # Moodle refuses a score that is not newer than its current grade, comparing whole seconds. Two
+            # sends within one second (completion and an override, or "Send again") collide: retry once.
+            if res.status_code != 409 or attempt:
+                break
+            await asyncio.sleep(SCORE_RETRY_DELAY_SECONDS)
+    if res.status_code == 409:
+        raise LtiError(
+            "Moodle already has a newer grade for this student (it may have been changed in Moodle's "
+            "gradebook), so VivaIQ did not overwrite it.",
+            409,
         )
     if res.status_code not in (200, 201, 202, 204):
         raise LtiError(f"Moodle rejected the score ({res.status_code}): {res.text[:200]}", 502)

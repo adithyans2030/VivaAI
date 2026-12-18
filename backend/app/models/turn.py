@@ -29,6 +29,9 @@ class Turn(Base):
     question_type: Mapped[str] = mapped_column(String(50), default="conceptual", nullable=False)
     topic: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     source_references: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSON, nullable=True)
+    # What a good answer covers, written by the examiner model; the grader marks against it.
+    # Internal: never sent to the student.
+    expected_key_points: Mapped[Optional[List[str]]] = mapped_column(JSON, nullable=True)
     prompt_version: Mapped[str] = mapped_column(String(50), default="v1.0", nullable=False)
 
     # Student answer and audio

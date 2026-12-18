@@ -1,0 +1,55 @@
+# Local Moodle sandbox for testing the VivaIQ LTI 1.3 integration. Not for production.
+#
+#   docker compose -f dev/moodle/docker-compose.yml up -d
+#   (first start installs Moodle: about 2-4 minutes; watch with `docker logs -f vivaiq-moodle`)
+#   then register VivaIQ in it:  see dev/moodle/README.md
+#
+# Moodle runs at http://localhost:8080 (admin / Admin#12345). Everything uses "localhost" so the
+# browser treats Moodle and VivaIQ as the same site and accepts VivaIQ's secure cookies over http.
+name: vivaiq-moodle
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: vivaiq-moodle-db
+    environment:
+      POSTGRES_USER: moodle
+      POSTGRES_PASSWORD: moodle
+      POSTGRES_DB: moodle
+    volumes:
+      - moodle-db:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  moodle:
+    image: erseco/alpine-moodle:latest
+    container_name: vivaiq-moodle
+    depends_on:
+      - postgres
+    ports:
+      - "8080:8080"
+    environment:
+      SITE_URL: http://localhost:8080
+      DB_TYPE: pgsql
+      DB_HOST: postgres
+      DB_NAME: moodle
+      DB_USER: moodle
+      DB_PASS: moodle
+      MOODLE_USERNAME: admin
+      MOODLE_PASSWORD: "Admin#12345"
+      MOODLE_EMAIL: admin@example.com
+      MOODLE_SITENAME: VivaIQ_Sandbox  # no spaces: the image does not quote it
+      AUTO_UPDATE_MOODLE: "false"
+    # Inside the container "localhost:8080" must also be Moodle itself (it calls its own URL);
+    # host.docker.internal is how Moodle reaches the VivaIQ backend running on this machine.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - moodle-html:/var/www/html
+      - moodle-data:/var/www/moodledata
+      - ./setup_lti.php:/opt/vivaiq/setup_lti.php:ro
+    restart: unless-stopped
+
+volumes:
+  moodle-db:
+  moodle-html:
+  moodle-data:

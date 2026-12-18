@@ -2,11 +2,11 @@
 
 import re
 from pathlib import Path
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from app.core.logging import logger
 from app.schemas.turn import GraderResult, RubricBreakdown
-from app.services.llm import get_llm_provider
+from app.services.llm import get_role_llm_provider
 
 PROMPTS_DIR = Path(__file__).parent.parent / "prompts"
 
@@ -16,11 +16,12 @@ class GraderService:
 
     def __init__(
         self,
-        prompt_version: str = "v1",
+        prompt_version: str = "v2",
         llm_provider: Optional[Any] = None,
     ):
         self.prompt_version = prompt_version
-        self.llm = llm_provider or get_llm_provider()
+        # Its own model and a low temperature (GRADER_* settings): not the model that asked the question.
+        self.llm = llm_provider or get_role_llm_provider("grader")
         self.grading_prompt_template = self._load_prompt("answer_grading.txt")
 
     def _load_prompt(self, filename: str) -> str:
@@ -102,53 +103,54 @@ class GraderService:
             )
 
         # Build prompt from versioned template with full context injection
+        points_text = "\n".join(f"- {p}" for p in expected_key_points) or "- The key principles behind the question"
         prompt = self.grading_prompt_template
         prompt = prompt.replace("{{subject_name}}", subject_name)
         prompt = prompt.replace("{{retrieved_context}}", retrieved_context or "General curriculum standard")
         prompt = prompt.replace("{{question_text}}", question_text)
-        prompt = prompt.replace("{{expected_key_points}}", "\n- ".join(expected_key_points) or "Key principles")
+        prompt = prompt.replace("{{expected_key_points}}", points_text)
         prompt = prompt.replace("{{student_answer}}", answer_clean)
 
-        res_json = None
+        parsed: Optional[Dict[str, Any]] = None
         try:
-            res_json = await self.llm.generate_json(prompt)
+            parsed = parse_grading(await self.llm.generate_json(prompt))
         except Exception as first_err:
-            logger.warning(f"Initial LLM grading JSON parsing failed: {first_err}. Attempting repair prompt...")
-            # Repair prompt fallback
+            logger.warning(f"Initial LLM grading failed: {first_err}. Attempting repair prompt...")
+        if parsed is None:
+            # Ask again with the full grading context: small local models often get the format wrong once.
             repair_prompt = (
-                f"The previous response to grading the student answer was not valid JSON. "
-                f"Please fix and return ONLY a valid JSON object matching the required schema with keys "
-                f"'score_0_10', 'rubric', 'feedback', 'followup_needed', 'followup_type'.\n"
-                f"Subject: {subject_name}\nQuestion: {question_text}\nAnswer: {answer_clean}"
+                f"{prompt}\n\nYour previous reply was not valid JSON in the required format. "
+                "Reply with ONLY the JSON object, with numeric scores for correctness, completeness, "
+                "clarity and depth."
             )
             try:
-                res_json = await self.llm.generate_json(repair_prompt)
+                parsed = parse_grading(await self.llm.generate_json(repair_prompt))
             except Exception as repair_err:
-                logger.error(f"LLM grading repair prompt also failed: {repair_err}. Marking grading as failed.")
-                # Mark turn as failed without numerical score; alert teacher (never default to 7.5)
-                return GraderResult(
-                    score_0_10=None,
-                    grading_status="failed",
-                    security_flag=security_flag,
-                    rubric=RubricBreakdown(
-                        correctness=0.0,
-                        completeness=0.0,
-                        clarity=0.0,
-                        depth=0.0,
-                        missing_points=[],
-                        incorrect_claims=[],
-                    ),
-                    feedback="Grading unavailable — teacher review required.",
-                    followup_needed=False,
-                    followup_type="none",
-                )
+                logger.error(f"LLM grading repair prompt also failed: {repair_err}.")
+        if parsed is None:
+            logger.error("LLM grading produced no usable rubric. Marking grading as failed.")
+            # Mark turn as failed without numerical score; alert teacher (never default to a made-up score)
+            return GraderResult(
+                score_0_10=None,
+                grading_status="failed",
+                security_flag=security_flag,
+                rubric=RubricBreakdown(
+                    correctness=0.0,
+                    completeness=0.0,
+                    clarity=0.0,
+                    depth=0.0,
+                    missing_points=[],
+                    incorrect_claims=[],
+                ),
+                feedback="Grading unavailable — teacher review required.",
+                followup_needed=False,
+                followup_type="none",
+            )
 
-        # Validate rubric structure
-        rubric_data = res_json.get("rubric", {})
-        correctness = float(rubric_data.get("correctness", 7.0))
-        completeness = float(rubric_data.get("completeness", 7.0))
-        clarity = float(rubric_data.get("clarity", 7.0))
-        depth = float(rubric_data.get("depth", 7.0))
+        correctness = parsed["correctness"]
+        completeness = parsed["completeness"]
+        clarity = parsed["clarity"]
+        depth = parsed["depth"]
 
         # Recompute score_0_10 strictly according to weighted rubric formula (WS-6 Rubric Consistency)
         # Formula: (correctness * 0.40) + (completeness * 0.25) + (clarity * 0.15) + (depth * 0.20)
@@ -160,11 +162,11 @@ class GraderService:
             completeness=completeness,
             clarity=clarity,
             depth=depth,
-            missing_points=rubric_data.get("missing_points", []),
-            incorrect_claims=rubric_data.get("incorrect_claims", []),
+            missing_points=parsed["missing_points"],
+            incorrect_claims=parsed["incorrect_claims"],
         )
 
-        feedback_text = res_json.get("feedback", "Good effort answering the question.")
+        feedback_text = parsed["feedback"]
         if security_flag:
             feedback_text = f"{feedback_text} [Notice: Input pattern flagged for teacher review]"
 
@@ -174,9 +176,78 @@ class GraderService:
             security_flag=security_flag,
             rubric=rubric,
             feedback=feedback_text,
-            followup_needed=bool(res_json.get("followup_needed", False)),
-            followup_type=res_json.get("followup_type", "none"),
+            followup_needed=parsed["followup_needed"],
+            followup_type=parsed["followup_type"],
         )
+
+
+COVERAGE_CREDIT = {"yes": 1.0, "partly": 0.5, "partial": 0.5, "partially": 0.5, "no": 0.0}
+FOLLOWUP_TYPES = {"probe", "elaboration", "clarification", "none"}
+
+
+def _score(value: Any) -> Optional[float]:
+    """A 0-10 score from a model reply ("7", 7, "7/10"), or None when there is no number."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    elif isinstance(value, str):
+        match = re.search(r"-?\d+(\.\d+)?", value)
+        if not match:
+            return None
+        number = float(match.group(0))
+    else:
+        return None
+    return max(0.0, min(10.0, number))
+
+
+def _strings(value: Any) -> List[str]:
+    if isinstance(value, str):
+        return [value] if value.strip() else []
+    if isinstance(value, list):
+        return [str(v) for v in value if str(v).strip()]
+    return []
+
+
+def parse_grading(reply: Any) -> Optional[Dict[str, Any]]:
+    """Normalise a grading reply, or None when it lacks the four rubric scores.
+
+    Local models vary the shape: the rubric may sit at the top level, scores may be strings, lists
+    may be single strings. A missing score is never filled in with a default.
+    """
+    if not isinstance(reply, dict):
+        return None
+    rubric = reply.get("rubric")
+    source: Dict[str, Any] = rubric if isinstance(rubric, dict) else reply
+    scores = {k: _score(source.get(k, reply.get(k))) for k in ("correctness", "completeness", "clarity", "depth")}
+    if any(v is None for v in scores.values()):
+        return None
+    parsed: Dict[str, Any] = {k: float(v) for k, v in scores.items() if v is not None}
+
+    # The key-point checklist, when the model gives one, decides completeness: it is what the model
+    # judged point by point, and steadier than a single number from a small model.
+    checklist = reply.get("key_points")
+    if isinstance(checklist, list):
+        credits = [
+            COVERAGE_CREDIT.get(str(item.get("covered", "")).strip().lower())
+            for item in checklist
+            if isinstance(item, dict)
+        ]
+        known = [c for c in credits if c is not None]
+        if known:
+            parsed["completeness"] = round(10.0 * sum(known) / len(known), 1)
+
+    parsed["missing_points"] = _strings(source.get("missing_points", reply.get("missing_points")))
+    parsed["incorrect_claims"] = _strings(source.get("incorrect_claims", reply.get("incorrect_claims")))
+    feedback = reply.get("feedback")
+    parsed["feedback"] = feedback.strip() if isinstance(feedback, str) and feedback.strip() else "Answer graded."
+    followup = reply.get("followup_needed", False)
+    parsed["followup_needed"] = followup is True or (isinstance(followup, str) and followup.strip().lower() == "true")
+    followup_type = str(reply.get("followup_type") or "none").strip().lower()
+    parsed["followup_type"] = followup_type if followup_type in FOLLOWUP_TYPES else "probe"
+    if not parsed["followup_needed"]:
+        parsed["followup_type"] = "none"
+    return parsed
 
 
 _grader_instance: Optional[GraderService] = None

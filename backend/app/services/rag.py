@@ -6,10 +6,11 @@ vector embedding, and grounded source citation retrieval.
 
 import asyncio
 import math
+import random
 import re
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -194,6 +195,16 @@ class BaseRAGStore(ABC):
         """Check if persistent ChromaDB client is initialized and active."""
         pass
 
+    async def sample_chunks(
+        self,
+        subject_id: str,
+        count: int,
+        exclude: Optional[Set[Tuple[str, int]]] = None,
+        rng: Optional[random.Random] = None,
+    ) -> List["SourceReference"]:
+        """Random chunks of the subject's material. Stores that cannot sample return none."""
+        return []
+
 
 class HybridRAGStore(BaseRAGStore):
     """Production vector store using ChromaDB if available with fallback memory store."""
@@ -343,6 +354,57 @@ class HybridRAGStore(BaseRAGStore):
             sources=sources,
             combined_context=combined,
         )
+
+    async def sample_chunks(
+        self,
+        subject_id: str,
+        count: int,
+        exclude: Optional[Set[Tuple[str, int]]] = None,
+        rng: Optional[random.Random] = None,
+    ) -> List[SourceReference]:
+        """Pick chunks of the subject's material at random, avoiding (document_id, chunk_index) pairs
+        in exclude while unused chunks remain. Seeds varied questions from anywhere in the syllabus."""
+        rng = rng or random.Random()
+        exclude = exclude or set()
+        candidates: List[SourceReference] = []
+
+        if self._chroma_client:
+            try:
+                collection = self._chroma_client.get_collection(self._get_collection_name(subject_id))
+                found = await asyncio.to_thread(collection.get, include=["documents", "metadatas"])
+                for doc_text, meta in zip(found.get("documents") or [], found.get("metadatas") or []):
+                    meta = meta or {}
+                    candidates.append(
+                        SourceReference(
+                            document_id=str(meta.get("document_id", "unknown")),
+                            filename=str(meta.get("filename", "document")),
+                            page=meta.get("page") if (meta.get("page") or 0) > 0 else None,
+                            chunk_index=int(meta.get("chunk_index", 0)),
+                            score=1.0,
+                            excerpt=doc_text or "",
+                        )
+                    )
+            except Exception as e:
+                logger.warning(f"ChromaDB sampling fallback: {e}")
+
+        if not candidates:
+            candidates = [
+                SourceReference(
+                    document_id=c.document_id,
+                    filename=c.filename,
+                    page=c.page,
+                    chunk_index=c.chunk_index,
+                    score=1.0,
+                    excerpt=c.text,
+                )
+                for c in self._in_memory_chunks.get(subject_id, [])
+            ]
+
+        # Very short chunks (headings, page footers) make poor questions.
+        substantial = [c for c in candidates if len(c.excerpt.split()) >= 25] or candidates
+        unused = [c for c in substantial if (c.document_id, c.chunk_index) not in exclude]
+        pool = unused or substantial
+        return rng.sample(pool, min(count, len(pool)))
 
     async def has_document(self, subject_id: str, document_id: str) -> bool:
         """True if the persistent vector store already holds chunks for this document."""

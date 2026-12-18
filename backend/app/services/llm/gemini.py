@@ -19,8 +19,9 @@ class GeminiProvider(BaseLLMProvider):
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         transport: Optional[httpx.AsyncBaseTransport] = None,
+        temperature: Optional[float] = None,
     ):
-        super().__init__(transport=transport, timeout=30.0)
+        super().__init__(transport=transport, timeout=30.0, temperature=temperature)
         self.api_key = api_key or settings.GEMINI_API_KEY
         self.model = model or settings.GEMINI_MODEL
         self.base_url = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -33,8 +34,13 @@ class GeminiProvider(BaseLLMProvider):
 
     def _payload(self, prompt: str, system: Optional[str], json_mode: bool = False) -> Dict[str, Any]:
         payload: Dict[str, Any] = {"contents": [{"parts": [{"text": prompt}]}]}
+        generation_config: Dict[str, Any] = {}
         if json_mode:
-            payload["generationConfig"] = {"responseMimeType": "application/json"}
+            generation_config["responseMimeType"] = "application/json"
+        if self.temperature is not None:
+            generation_config["temperature"] = self.temperature
+        if generation_config:
+            payload["generationConfig"] = generation_config
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
         return payload

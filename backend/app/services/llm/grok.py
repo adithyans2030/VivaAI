@@ -19,8 +19,9 @@ class GrokProvider(BaseLLMProvider):
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         transport: Optional[httpx.AsyncBaseTransport] = None,
+        temperature: Optional[float] = None,
     ):
-        super().__init__(transport=transport, timeout=30.0)
+        super().__init__(transport=transport, timeout=30.0, temperature=temperature)
         self.api_key = api_key or settings.GROK_API_KEY
         self.model = model or settings.GROK_MODEL
         self.base_url = "https://api.x.ai/v1"
@@ -35,7 +36,10 @@ class GrokProvider(BaseLLMProvider):
         if system:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
-        return {"model": self.model, "messages": messages, **extra}
+        payload: Dict[str, Any] = {"model": self.model, "messages": messages, **extra}
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
+        return payload
 
     async def generate_text(self, prompt: str, system: Optional[str] = None) -> str:
         headers = self._headers()

@@ -21,10 +21,17 @@ class BaseLLMProvider(ABC):
     max_retries = 3
     backoff_base_seconds = 0.5
 
-    def __init__(self, transport: Optional[httpx.AsyncBaseTransport] = None, timeout: float = 60.0):
+    def __init__(
+        self,
+        transport: Optional[httpx.AsyncBaseTransport] = None,
+        timeout: float = 60.0,
+        temperature: Optional[float] = None,
+    ):
         # transport is injectable so tests can serve canned responses without a network.
         self._transport = transport
         self._timeout = timeout
+        # None leaves the provider's own default in place.
+        self.temperature = temperature
 
     def _client(self) -> httpx.AsyncClient:
         return httpx.AsyncClient(timeout=self._timeout, transport=self._transport)
