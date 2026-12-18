@@ -377,16 +377,14 @@ body {
 .brand-wordmark {
   display: inline-flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.65rem;
   color: var(--text-primary);
 }
 
-.brand-name {
-  font-family: var(--font-serif);
-  font-size: 2rem;
-  font-weight: 500;
-  line-height: 1;
-  letter-spacing: -0.055em;
+.christ-logo {
+  display: block;
+  width: 170px;
+  height: auto;
 }
 
 .brand-description {
@@ -399,8 +397,14 @@ body {
   text-transform: uppercase;
 }
 
-.brand-wordmark-sm .brand-name { font-size: 1.5rem; }
-.brand-wordmark-lg .brand-name { font-size: 2.5rem; }
+.brand-wordmark-sm .christ-logo { width: 145px; }
+.brand-wordmark-lg .christ-logo { width: 235px; }
+.dark .brand-link {
+  background: #fff;
+  border-radius: 4px;
+  padding: 0.35rem 0.5rem;
+}
+.dark .brand-description { color: #173650; }
 
 .site-nav-desktop { display: none; }
 .site-nav-mobile[hidden] { display: none; }
@@ -484,11 +488,11 @@ body {
 
 .landing-hero-image {
   object-fit: cover;
-  object-position: 62% center;
+  object-position: 70% center;
 }
 
 .landing-hero-shade {
-  background: linear-gradient(90deg, rgba(12, 39, 59, 0.38), rgba(12, 39, 59, 0.13));
+  background: linear-gradient(90deg, rgba(12, 39, 59, 0.24), rgba(12, 39, 59, 0.04));
 }
 
 .landing-hero-inner {
@@ -617,12 +621,13 @@ body {
 }
 
 .landing-footer {
-  background: #12344e;
-  color: #f2f6fa;
+  background: #fff;
+  color: #173650;
+  border-top: 3px solid #07588f;
   padding-block: 2rem 1.25rem;
 }
 
-.landing-footer .brand-wordmark { color: #fff; }
+.landing-footer .brand-wordmark { color: #173650; }
 .landing-footer-inner,
 .landing-footer-links {
   display: flex;
@@ -632,13 +637,13 @@ body {
 
 .landing-footer-inner { justify-content: space-between; }
 .landing-footer-inner p,
-.landing-footer-note { color: #c7d5df; font-size: 0.85rem; }
+.landing-footer-note { color: #52697b; font-size: 0.85rem; }
 .landing-footer-inner p { margin-top: 0.7rem; }
-.landing-footer-links a { color: #fff; font-size: 0.9rem; }
+.landing-footer-links a { color: #07588f; font-size: 0.9rem; }
 .landing-footer-note {
   margin-top: 1.5rem;
   padding-top: 1rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid #dce4ea;
 }
 
 .login-page { min-height: 100vh; background: var(--bg-base); }
@@ -742,11 +747,40 @@ body {
   color: #fff;
 }
 
+.audio-status {
+  width: min(100%, 280px);
+  text-align: center;
+}
+.audio-meter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 58px;
+  margin-bottom: 0.6rem;
+}
+.audio-meter span {
+  width: 4px;
+  border-radius: 3px;
+  background: var(--accent-1);
+  transition: height 90ms ease;
+}
+.audio-status-copy p {
+  color: var(--text-primary);
+  font-size: 1rem;
+  font-weight: 600;
+}
+.audio-status-copy span {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
 @media (min-width: 768px) {
   .site-header-inner,
   .landing-container,
   .landing-hero-inner { width: min(100% - 5rem, 1320px); }
   .site-nav-desktop { display: flex; align-items: center; gap: 0.65rem; }
+  .christ-logo { width: 225px; }
   .site-menu-toggle,
   .site-nav-mobile { display: none; }
   .landing-hero-inner { min-height: clamp(480px, 43vw, 650px); }
@@ -756,6 +790,11 @@ body {
   .landing-audience-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .login-card { padding: 2.5rem; }
   .login-content { min-height: calc(100vh - 77px); }
+}
+
+@media (max-width: 380px) {
+  .site-header .brand-description,
+  .login-header .brand-description { display: none; }
 }
 
 @media (min-width: 1024px) {

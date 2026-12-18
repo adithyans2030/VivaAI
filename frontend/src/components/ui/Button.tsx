@@ -18,7 +18,7 @@ export default function Button({
   ...props
 }: ButtonProps) {
   const base =
-    "inline-flex items-center justify-center font-semibold rounded-xl transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2 active:scale-[0.97] disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none select-none";
+    "inline-flex items-center justify-center font-semibold rounded-md transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--border-focus)] focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed disabled:pointer-events-none select-none";
 
   const sizes = {
     sm: "px-3.5 py-1.5 text-xs gap-1.5",
@@ -27,12 +27,9 @@ export default function Button({
   }[size];
 
   const variants: Record<string, string> = {
-    primary: [
-      "text-[var(--accent-contrast)] relative overflow-hidden",
-      "before:absolute before:inset-0 before:opacity-0 before:transition-opacity before:duration-200 hover:before:opacity-100 before:bg-white/10",
-    ].join(" "),
+    primary: "text-[var(--accent-contrast)] hover:brightness-90",
     secondary:
-      "bg-[var(--bg-card)] border border-[var(--border-emphasis)] text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)] hover:border-[var(--accent-1)] shadow-sm",
+      "bg-[var(--bg-surface)] border border-[var(--border-emphasis)] text-[var(--text-primary)] hover:bg-[var(--bg-card-hover)] hover:border-[var(--accent-1)]",
     outline:
       "bg-transparent border border-[var(--border-default)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-emphasis)] hover:bg-[var(--bg-card)]",
     ghost:
@@ -45,7 +42,6 @@ export default function Button({
     variant === "primary"
       ? {
           background: "var(--logo-bg)",
-          boxShadow: "0 2px 12px var(--glow-blue)",
         }
       : {};
 

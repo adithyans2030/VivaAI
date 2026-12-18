@@ -9,10 +9,10 @@ interface BrandLogoProps {
 export default function BrandLogo({ className = "", size = "md", href = "/" }: BrandLogoProps) {
   const content = (
     <span className={`brand-wordmark brand-wordmark-${size} ${className}`}>
-      <span className="brand-name">VivaIQ</span>
-      <span className="brand-description">Oral Assessment</span>
+      <img className="christ-logo" src="/christ-online-logo.png" alt="CHRIST (Deemed to be University) Online" />
+      <span className="brand-description">VivaIQ</span>
     </span>
   );
 
-  return href ? <Link to={href} aria-label="VivaIQ home" className="brand-link">{content}</Link> : content;
+  return href ? <Link to={href} aria-label="CHRIST Online VivaIQ home" className="brand-link">{content}</Link> : content;
 }

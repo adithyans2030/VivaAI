@@ -47,10 +47,10 @@ export default function LoginPage() {
           <Link className="login-back" to="/">Back to home</Link>
         </div>
       </header>
-      <main className="login-content">
+      <div className="login-content">
         <section className="login-card" aria-labelledby="login-title">
           <p className="landing-kicker">VivaIQ workspace</p>
-          <h1 id="login-title">Sign in</h1>
+          <h1 id="login-title">Sign in to VivaIQ</h1>
           <p className="login-intro">Students can use their register number. Teachers can use their university email.</p>
           <form onSubmit={handleLogin} className="space-y-5">
             <Input
@@ -100,7 +100,7 @@ export default function LoginPage() {
           )}
           <p className="login-help">First time signing in? Use the temporary password provided by your teacher.</p>
         </section>
-      </main>
+      </div>
     </div>
   );
 }

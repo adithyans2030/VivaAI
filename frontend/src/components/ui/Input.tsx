@@ -31,8 +31,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             ref={ref}
             className={[
-              "w-full py-3 text-sm rounded-xl transition-all duration-200 outline-none",
-              "bg-[var(--bg-card)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]",
+              "w-full py-3 text-sm rounded-md transition-colors duration-150 outline-none",
+              "bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]",
               "border border-[var(--border-default)]",
               "focus:border-[var(--accent-1)] focus:ring-2 focus:ring-[var(--accent-1)]/20",
               "hover:border-[var(--border-emphasis)]",
@@ -44,8 +44,6 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
             ].join(" ")}
             {...props}
           />
-          {/* Focus glow */}
-          <div className="absolute inset-0 rounded-xl ring-2 ring-[var(--accent-1)]/0 group-focus-within:ring-[var(--accent-1)]/10 pointer-events-none transition-all duration-200" />
         </div>
         {error && (
           <p className="text-xs text-[var(--error-text)] flex items-center gap-1.5 animate-fade-in-up">

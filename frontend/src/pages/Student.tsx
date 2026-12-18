@@ -10,7 +10,7 @@ import { FullscreenBanner, ProctorPreview, ProctorToast } from "@/components/stu
 import { ProctorSession, enterFullscreen, type ProctorStatus, type ProctorWarning } from "@/lib/proctor/session";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
-import { ArrowLeft, ArrowRight, BookOpen, FileText, Mic, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileText, Mic, RotateCcw } from "lucide-react";
 
 // Minimal Web Speech API typings (not yet in lib.dom). Used only for live captions;
 // the authoritative transcript comes from server-side Whisper.
@@ -471,9 +471,6 @@ export default function StudentVivaPage() {
           {/* Top Status Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-default)]">
             <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-[var(--bg-card-subtle)] border border-[var(--border-default)] flex items-center justify-center text-[var(--accent-primary)]">
-                <BookOpen className="w-4 h-4" />
-              </div>
               <div>
                 <h3 className="text-sm font-semibold">{selectedSubject?.name}</h3>
                 <div className="text-[11px] text-[var(--text-muted)]">
@@ -511,23 +508,12 @@ export default function StudentVivaPage() {
 
           {/* Main Visual Arena & Spoken Output */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-            {/* Visual Centerpiece (AudioOrb) */}
-            <div className="lg:col-span-6 flex flex-col items-center justify-center p-8 rounded-3xl bg-[var(--bg-card)] border border-[var(--border-default)] min-h-[380px] space-y-6">
+            <div className="lg:col-span-6 flex flex-col items-center justify-center p-6 rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)] min-h-[260px] space-y-5">
               <AudioOrb state={examinerState} audioLevel={audioLevel} />
 
-              <div className="text-center space-y-1">
-                <div className="text-xs font-semibold uppercase tracking-wider text-[var(--accent-primary)]">
-                  {examinerState === "examiner_speaking" && "Examiner Asking Question"}
-                  {examinerState === "listening" && "Listening to Your Answer"}
-                  {examinerState === "processing" && "Evaluating Rubric & Evidence"}
-                  {examinerState === "completed" && "Viva Examination Complete"}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  {examinerState === "listening" && "Speak clearly into your microphone"}
-                  {examinerState === "processing" &&
-                    (evaluatingSince ? <EvaluationTimer since={evaluatingSince} /> : "Transcribing and grading your answer…")}
-                </div>
-              </div>
+              {examinerState === "processing" && evaluatingSince && (
+                <EvaluationTimer since={evaluatingSince} />
+              )}
 
               {examinerState === "examiner_speaking" && currentQuestion && (
                 <Button size="sm" variant="outline" onClick={startListening}>

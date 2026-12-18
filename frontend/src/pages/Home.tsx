@@ -18,14 +18,14 @@ export default function HomePage() {
   return (
     <div className="landing">
       <section className="landing-hero" aria-labelledby="hero-title">
-        <img className="landing-hero-image" src="/academic-campus.jpg" alt="" />
+        <img className="landing-hero-image" src="/christ-online-banner.jpg" alt="" />
         <div className="landing-hero-shade" />
         <div className="landing-hero-inner">
           <div className="landing-hero-panel">
-            <p className="landing-kicker">VivaIQ Oral Assessment</p>
-            <h1 id="hero-title">A considered approach to oral examinations.</h1>
+            <p className="landing-kicker">CHRIST University · VivaIQ</p>
+            <h1 id="hero-title">Oral examinations at CHRIST University.</h1>
             <p className="landing-hero-copy">
-              Conduct voice based vivas, grounded in course material, with clear feedback for students and teachers.
+              Conduct voice based vivas grounded in course material, with clear feedback for students and teachers.
             </p>
             <div className="landing-actions">
               <Link className="landing-primary" to="/login">Sign in to VivaIQ</Link>
@@ -77,7 +77,7 @@ export default function HomePage() {
         <div className="landing-container landing-footer-inner">
           <div>
             <BrandLogo href="/" />
-            <p>Voice based oral assessment for academic communities.</p>
+            <p>Oral assessment workspace for CHRIST University.</p>
           </div>
           <div className="landing-footer-links">
             <Link to="/#how-it-works">How it works</Link>

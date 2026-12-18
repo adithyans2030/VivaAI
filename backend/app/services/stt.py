@@ -2,6 +2,8 @@
 
 import asyncio
 import io
+import os
+import sys
 import threading
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -99,6 +101,36 @@ def _read_pcm16_wav(audio: Union[bytes, Path, str]) -> Optional[Any]:
     return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def expose_pip_cuda_libraries() -> List[str]:
+    """Let CTranslate2 find CUDA libraries installed from pip (nvidia-cublas-cu12, nvidia-cudnn-cu12).
+
+    Those wheels put their DLLs in site-packages/nvidia/<library>/bin, which Windows does not search.
+    CTranslate2 loads cuBLAS with a plain LoadLibrary call, so os.add_dll_directory() is not enough:
+    the folders must be on PATH before the first CUDA inference. Returns the folders added.
+    No-op elsewhere: on Linux the loader reads LD_LIBRARY_PATH only at process start.
+    """
+    if sys.platform != "win32":
+        return []
+    import importlib.util
+
+    try:
+        spec = importlib.util.find_spec("nvidia")
+    except (ImportError, ValueError):
+        return []
+    if spec is None or not spec.submodule_search_locations:
+        return []
+    current = os.environ.get("PATH", "").split(os.pathsep)
+    added: List[str] = []
+    for root in spec.submodule_search_locations:
+        for bin_dir in sorted(Path(root).glob("*/bin")):
+            folder = str(bin_dir)
+            if bin_dir.is_dir() and folder not in current:
+                added.append(folder)
+    if added:
+        os.environ["PATH"] = os.pathsep.join([*added, *current])
+    return added
+
+
 def _smoke_test(model: Any) -> None:
     """Run one tiny inference so device/runtime problems surface at startup."""
     import numpy as np
@@ -129,6 +161,9 @@ class WhisperSTTProvider(BaseSTTProvider):
             device = settings.WHISPER_DEVICE
             compute_type = settings.WHISPER_COMPUTE_TYPE
 
+            if device == "cuda":
+                for folder in expose_pip_cuda_libraries():
+                    logger.info(f"Using CUDA libraries from {folder}")
             logger.info(
                 f"Loading faster-whisper model '{model_size}' on device={device} (compute_type={compute_type})..."
             )
@@ -146,7 +181,13 @@ class WhisperSTTProvider(BaseSTTProvider):
         except Exception as e:
             logger.warning(
                 f"CRITICAL WARNING: Failed to initialize faster-whisper on requested device '{settings.WHISPER_DEVICE}': {e}. "
-                "Attempting fallback to CPU..."
+                + (
+                    "For the GPU, install the CUDA 12 runtime into the backend environment: "
+                    "pip install nvidia-cublas-cu12 (see requirements-ml.txt). "
+                    if settings.WHISPER_DEVICE == "cuda" and "dll" in str(e).lower()
+                    else ""
+                )
+                + "Attempting fallback to CPU..."
             )
             try:
                 from faster_whisper import WhisperModel

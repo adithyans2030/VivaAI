@@ -79,6 +79,6 @@ export function PageHeader({ title, description, actions }: { title: string; des
   );
 }
 
-export const card = "rounded-2xl bg-[var(--bg-card)] border border-[var(--border-default)] shadow-xs";
+export const card = "rounded-lg bg-[var(--bg-surface)] border border-[var(--border-default)]";
 export const fieldClass =
   "w-full px-3 py-2 text-sm rounded-xl border border-[var(--border-default)] bg-[var(--bg-card-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--border-focus)] focus:ring-1 focus:ring-[var(--border-focus)]";
