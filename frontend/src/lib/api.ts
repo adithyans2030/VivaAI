@@ -53,6 +53,28 @@ export interface Subject {
   school: School;
   /** Programme, e.g. "BA LLB"; may be empty. */
   program: string;
+  /** Lowest and highest Bloom's level (1-6) the examiner may ask at for this subject. */
+  bloom_min: number;
+  bloom_max: number;
+  /** Syllabus (optional). Empty lists: questions come from anywhere in the material. */
+  course_outcomes: CourseOutcome[];
+  units: SyllabusUnit[];
+}
+
+export interface CourseOutcome {
+  /** "CO1": letters and digits, stored upper case. */
+  code: string;
+  description: string;
+  /** Bloom's level the outcome is written at (1-6), if given. */
+  bloom_level?: number | null;
+}
+
+export interface SyllabusUnit {
+  number: number;
+  title: string;
+  topics: string;
+  /** Codes of the outcomes this unit serves; empty means any of the subject's outcomes. */
+  course_outcomes: string[];
 }
 
 export type ProctoringMode = "off" | "advisory" | "required";
@@ -113,6 +135,9 @@ export interface Turn {
   topic: string;
   /** Bloom's taxonomy level 1-6; null for the warm-up, a fallback question, or an older viva. */
   bloom_level?: number | null;
+  /** Syllabus unit the question was drawn from, and course outcome it assessed (null without a syllabus). */
+  unit_number?: number | null;
+  course_outcome?: string | null;
   source_references?: Array<{ source?: string; page?: number; excerpt?: string }>;
   prompt_version?: string;
   transcript?: string;
@@ -444,6 +469,10 @@ class ApiClient {
     description: string;
     school?: School;
     program?: string;
+    bloom_min?: number;
+    bloom_max?: number;
+    course_outcomes?: CourseOutcome[];
+    units?: SyllabusUnit[];
     proctoring_mode?: ProctoringMode;
   }): Promise<Subject> {
     return this.request<Subject>("/subjects", {
@@ -454,7 +483,7 @@ class ApiClient {
 
   async updateSubject(
     id: string,
-    data: Partial<Pick<Subject, "name" | "code" | "description" | "school" | "program" | "proctoring_mode">>,
+    data: Partial<Pick<Subject, "name" | "code" | "description" | "school" | "program" | "bloom_min" | "bloom_max" | "course_outcomes" | "units" | "proctoring_mode">>,
   ): Promise<Subject> {
     return this.request<Subject>(`/subjects/${id}`, {
       method: "PUT",

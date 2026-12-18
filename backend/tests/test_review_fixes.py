@@ -74,7 +74,7 @@ async def test_csv_export_keeps_a_zero_score(
     _, session, _ = await _session_with_turn(db_session, teacher_user, student_user, 0.0)
     res = await client.get(f"{API}/reports/sessions/{session.id}/export/csv", headers=_auth(teacher_user))
     row = res.text.splitlines()[1].split(",")
-    assert row[7] == "0.0"  # was written as an empty cell (column 7: after the Bloom's level column)
+    assert row[9] == "0.0"  # was written as an empty cell (column 9: after the Bloom's level, unit and outcome)
 
 
 async def test_teacher_cannot_self_delete_and_wipe_student_vivas(

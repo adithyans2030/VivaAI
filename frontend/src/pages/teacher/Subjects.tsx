@@ -1,10 +1,11 @@
 import { Link } from "react-router";
 import { useEffect, useState } from "react";
-import { api, School, SCHOOL_LABELS, Subject, type ProctoringMode } from "@/lib/api";
+import { api, bloomLabel, School, SCHOOL_LABELS, Subject, type ProctoringMode } from "@/lib/api";
 import Button from "@/components/ui/Button";
 import { ErrorBanner, PageHeader, card, fieldClass } from "@/components/teacher/shared";
 import { errorText } from "@/lib/teacher";
-import { FolderOpen, Plus } from "lucide-react";
+import SyllabusEditor from "@/components/teacher/SyllabusEditor";
+import { FolderOpen, ListTree, Plus } from "lucide-react";
 
 const PROCTORING_OPTIONS: { value: ProctoringMode; label: string; hint: string }[] = [
   {
@@ -21,6 +22,59 @@ const PROCTORING_OPTIONS: { value: ProctoringMode; label: string; hint: string }
 ];
 const proctoringHint = (mode: ProctoringMode) => PROCTORING_OPTIONS.find((o) => o.value === mode)?.hint ?? "";
 
+const LEVELS = [1, 2, 3, 4, 5, 6];
+
+/** Two selects for the lowest and highest Bloom's level. Each offers only levels that keep min <= max. */
+function BloomRange({
+  min,
+  max,
+  onChange,
+  disabled,
+  compact,
+  subjectName,
+}: {
+  min: number;
+  max: number;
+  onChange: (min: number, max: number) => void;
+  disabled?: boolean;
+  compact?: boolean;
+  subjectName?: string;
+}) {
+  const select = compact ? `${fieldClass} py-1 text-xs` : fieldClass;
+  const suffix = subjectName ? ` for ${subjectName}` : "";
+  return (
+    <div className="flex items-center gap-2">
+      <select
+        aria-label={`Lowest Bloom's level${suffix}`}
+        value={min}
+        disabled={disabled}
+        onChange={(e) => onChange(Number(e.target.value), max)}
+        className={select}
+      >
+        {LEVELS.filter((l) => l <= max).map((l) => (
+          <option key={l} value={l}>
+            {bloomLabel(l)}
+          </option>
+        ))}
+      </select>
+      <span className="text-xs text-[var(--text-muted)] shrink-0">to</span>
+      <select
+        aria-label={`Highest Bloom's level${suffix}`}
+        value={max}
+        disabled={disabled}
+        onChange={(e) => onChange(min, Number(e.target.value))}
+        className={select}
+      >
+        {LEVELS.filter((l) => l >= min).map((l) => (
+          <option key={l} value={l}>
+            {bloomLabel(l)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
 export default function SubjectsPage() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -34,6 +88,10 @@ export default function SubjectsPage() {
   const [program, setProgram] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [savingSchoolFor, setSavingSchoolFor] = useState<string | null>(null);
+  const [bloomMin, setBloomMin] = useState(1);
+  const [bloomMax, setBloomMax] = useState(6);
+  const [savingRangeFor, setSavingRangeFor] = useState<string | null>(null);
+  const [editingSyllabus, setEditingSyllabus] = useState<Subject | null>(null);
   const [proctoringMode, setProctoringMode] = useState<ProctoringMode>("advisory");
   const [savingModeFor, setSavingModeFor] = useState<string | null>(null);
 
@@ -67,6 +125,8 @@ export default function SubjectsPage() {
         description: description.trim(),
         school,
         program: program.trim(),
+        bloom_min: bloomMin,
+        bloom_max: bloomMax,
         proctoring_mode: proctoringMode,
       });
       setSubjects((prev) => [...prev, created]);
@@ -75,6 +135,8 @@ export default function SubjectsPage() {
       setDescription("");
       setSchool("general");
       setProgram("");
+      setBloomMin(1);
+      setBloomMax(6);
       setProctoringMode("advisory");
       setShowForm(false);
     } catch (err) {
@@ -94,6 +156,19 @@ export default function SubjectsPage() {
       setError(`Could not change the school: ${errorText(err)}`);
     } finally {
       setSavingSchoolFor(null);
+    }
+  };
+
+  const handleRangeChange = async (subjectId: string, min: number, max: number) => {
+    setSavingRangeFor(subjectId);
+    setError(null);
+    try {
+      const updated = await api.updateSubject(subjectId, { bloom_min: min, bloom_max: max });
+      setSubjects((prev) => prev.map((s) => (s.id === subjectId ? { ...s, ...updated } : s)));
+    } catch (err) {
+      setError(`Could not change the Bloom's levels: ${errorText(err)}`);
+    } finally {
+      setSavingRangeFor(null);
     }
   };
 
@@ -159,6 +234,21 @@ export default function SubjectsPage() {
           <p className="text-[11px] text-[var(--text-muted)] -mt-1">
             The school sets how questions are asked: case facts for Law, vignettes for Psychology, worked figures for Commerce.
           </p>
+          <div className="space-y-1.5">
+            <span className="block text-xs font-medium text-[var(--text-secondary)]">Bloom&rsquo;s levels to ask at</span>
+            <BloomRange
+              min={bloomMin}
+              max={bloomMax}
+              onChange={(min, max) => {
+                setBloomMin(min);
+                setBloomMax(max);
+              }}
+            />
+            <span className="block text-[11px] text-[var(--text-muted)]">
+              Questions start at L2, or your lowest level if that is higher, and move up or down only within this range. For
+              example, L1 to L4 for a first-year course.
+            </span>
+          </div>
           <label className="block space-y-1.5">
             <span className="text-xs font-medium text-[var(--text-secondary)]">Description (shown to students)</span>
             <textarea
@@ -224,6 +314,17 @@ export default function SubjectsPage() {
                   </select>
                   {s.program && <span className="shrink-0 text-[var(--text-muted)]">{s.program}</span>}
                 </label>
+                <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <span className="shrink-0">Levels</span>
+                  <BloomRange
+                    compact
+                    subjectName={s.name}
+                    min={s.bloom_min ?? 1}
+                    max={s.bloom_max ?? 6}
+                    disabled={savingRangeFor === s.id}
+                    onChange={(min, max) => void handleRangeChange(s.id, min, max)}
+                  />
+                </div>
                 <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]" title={proctoringHint(s.proctoring_mode ?? "advisory")}>
                   <select
                     aria-label={`Proctoring for ${s.name}`}
@@ -239,6 +340,23 @@ export default function SubjectsPage() {
                     ))}
                   </select>
                 </label>
+                <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                  <span>
+                    {(s.units?.length ?? 0) + (s.course_outcomes?.length ?? 0) === 0
+                      ? "No syllabus units or outcomes"
+                      : `${s.units?.length ?? 0} unit${s.units?.length === 1 ? "" : "s"}, ${s.course_outcomes?.length ?? 0} outcome${
+                          s.course_outcomes?.length === 1 ? "" : "s"
+                        }`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEditingSyllabus(s)}
+                    className="inline-flex items-center gap-1.5 font-semibold text-[var(--accent-primary)] hover:underline cursor-pointer"
+                  >
+                    <ListTree className="w-3.5 h-3.5" />
+                    Units &amp; outcomes
+                  </button>
+                </div>
                 <div className="pt-3 border-t border-[var(--border-default)] flex items-center justify-between text-xs">
                   <span className="text-[var(--text-muted)]">
                     {s.document_count ?? 0} document{s.document_count === 1 ? "" : "s"}
@@ -255,6 +373,17 @@ export default function SubjectsPage() {
             ))}
           </ul>
         )
+      )}
+
+      {editingSyllabus && (
+        <SyllabusEditor
+          subject={editingSyllabus}
+          onClose={() => setEditingSyllabus(null)}
+          onSaved={(updated) => {
+            setSubjects((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
+            setEditingSyllabus(null);
+          }}
+        />
       )}
     </>
   );

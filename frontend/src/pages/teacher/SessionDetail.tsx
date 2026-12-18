@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router";
 import { useCallback, useEffect, useState } from "react";
-import { api, bloomLabel, Turn, VivaSession } from "@/lib/api";
+import { api, bloomLabel, Subject, Turn, VivaSession } from "@/lib/api";
 import type { AuthenticityLevel } from "@/lib/ws";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
@@ -14,6 +14,8 @@ export default function SessionDetail() {
   const { id = "" } = useParams<{ id: string }>();
   const [session, setSession] = useState<VivaSession | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // For the outcome descriptions and unit titles; the page works without it.
+  const [subject, setSubject] = useState<Subject | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [notes, setNotes] = useState("");
@@ -32,6 +34,10 @@ export default function SessionDetail() {
       const detail = await api.getSession(id);
       setSession(detail);
       setNotes(detail.teacher_notes || "");
+      api
+        .getSubject(detail.subject_id)
+        .then(setSubject)
+        .catch(() => setSubject(null));
     } catch (err) {
       setLoadError(errorText(err, "Could not load this session."));
     }
@@ -239,6 +245,7 @@ export default function SessionDetail() {
               <span className="text-xs text-[var(--text-muted)]">{session.turns?.length || 0} questions</span>
             </div>
             <BloomSummary turns={session.turns ?? []} />
+            <OutcomeSummary turns={session.turns ?? []} subject={subject} />
             {!session.turns?.length ? (
               <p className="text-sm text-[var(--text-muted)]">No questions were asked in this session.</p>
             ) : (
@@ -252,6 +259,16 @@ export default function SessionDetail() {
                         {bloomLabel(turn.bloom_level) && (
                           <span className="ml-2 font-semibold text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--accent-primary)]">
                             {bloomLabel(turn.bloom_level)}
+                          </span>
+                        )}
+                        {(turn.unit_number != null || turn.course_outcome) && (
+                          <span
+                            className="ml-1.5 font-semibold text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-default)] text-[var(--text-secondary)]"
+                            title={syllabusTitle(turn, subject)}
+                          >
+                            {[turn.unit_number != null ? `Unit ${turn.unit_number}` : "", turn.course_outcome ?? ""]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         )}
                       </span>
@@ -405,6 +422,54 @@ function BloomSummary({ turns }: { turns: Turn[] }) {
       <p className="text-[11px] text-[var(--text-muted)]">
         Questions move up a level after a strong answer and down after a weak one, so the highest level reached is a guide to depth.
       </p>
+    </div>
+  );
+}
+
+/** Tooltip for a question's unit and outcome tag: their titles from the subject's current syllabus. */
+function syllabusTitle(turn: Turn, subject: Subject | null): string {
+  const unit = subject?.units?.find((u) => u.number === turn.unit_number);
+  const outcome = subject?.course_outcomes?.find((o) => o.code === turn.course_outcome);
+  return [
+    turn.unit_number != null ? `Unit ${turn.unit_number}${unit ? `: ${unit.title}` : ""}` : "",
+    turn.course_outcome ? `${turn.course_outcome}${outcome ? `: ${outcome.description}` : ""}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Average score per course outcome; outcomes no question reached are shown too, so gaps stand out. */
+function OutcomeSummary({ turns, subject }: { turns: Turn[]; subject: Subject | null }) {
+  const scores = new Map<string, number[]>();
+  for (const t of turns) {
+    if (t.question_type === "warmup" || !t.course_outcome || t.score_0_10 == null) continue;
+    scores.set(t.course_outcome, [...(scores.get(t.course_outcome) ?? []), t.score_0_10]);
+  }
+  const listed = subject?.course_outcomes ?? [];
+  const codes = [...listed.map((o) => o.code), ...[...scores.keys()].filter((c) => !listed.some((o) => o.code === c)).sort()];
+  if (codes.length === 0) return null;
+  return (
+    <div className="p-4 rounded-xl bg-[var(--bg-card-subtle)] border border-[var(--border-default)] space-y-2">
+      <div className="text-[11px] text-[var(--text-secondary)] uppercase font-semibold tracking-wider">By course outcome</div>
+      <ul className="space-y-1.5">
+        {codes.map((code) => {
+          const got = scores.get(code) ?? [];
+          const description = listed.find((o) => o.code === code)?.description;
+          return (
+            <li key={code} className="flex items-baseline justify-between gap-3 text-xs">
+              <span className="text-[var(--text-primary)]">
+                <span className="font-semibold font-mono">{code}</span>
+                {description && <span className="text-[var(--text-secondary)]"> · {description}</span>}
+              </span>
+              <span className="shrink-0 text-[var(--text-muted)]">
+                {got.length
+                  ? `${(got.reduce((sum, x) => sum + x, 0) / got.length).toFixed(1)}/10 · ${got.length} question${got.length === 1 ? "" : "s"}`
+                  : "Not assessed"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

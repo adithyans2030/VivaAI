@@ -6,7 +6,7 @@ SCHOOL / DISCIPLINE: {{discipline_label}}{{program_line}}
 HOW THIS DISCIPLINE ASSESSES: {{discipline_style}}
 NEVER IN THIS DISCIPLINE: {{discipline_avoid}}
 
-COURSE CONTEXT (RETRIEVED FROM STUDY MATERIAL):
+{{syllabus_block}}COURSE CONTEXT (RETRIEVED FROM STUDY MATERIAL):
 ---
 {{retrieved_context}}
 ---

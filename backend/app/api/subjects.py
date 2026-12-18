@@ -18,6 +18,7 @@ from app.models.subject import Subject
 from app.models.user import User, UserRole
 from app.schemas.subject import SubjectCreate, SubjectDetailResponse, SubjectResponse, SubjectUpdate
 from app.services.rag import get_rag_store
+from app.services.syllabus import check_syllabus, parse_outcomes, parse_units
 
 router = APIRouter(prefix="/subjects", tags=["subjects"])
 
@@ -72,6 +73,10 @@ async def create_subject(
         description=subject_in.description,
         school=subject_in.school,
         program=subject_in.program.strip(),
+        bloom_min=subject_in.bloom_min,
+        bloom_max=subject_in.bloom_max,
+        course_outcomes=[o.model_dump() for o in subject_in.course_outcomes],
+        units=[u.model_dump() for u in subject_in.units],
         proctoring_mode=subject_in.proctoring_mode,
         teacher_id=teacher.id,
     )
@@ -118,6 +123,25 @@ async def update_subject(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You can only modify subjects you created",
         )
+    # Checked before anything changes, so a rejected update leaves the subject as it was.
+    new_min = subject_in.bloom_min if subject_in.bloom_min is not None else subject.bloom_min
+    new_max = subject_in.bloom_max if subject_in.bloom_max is not None else subject.bloom_max
+    if new_min > new_max:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"The lowest Bloom's level (L{new_min}) cannot be higher than the highest (L{new_max})",
+        )
+    # Units may only refer to outcomes the subject has, whichever of the two lists is being replaced.
+    new_outcomes = (
+        subject_in.course_outcomes
+        if subject_in.course_outcomes is not None
+        else parse_outcomes(subject.course_outcomes)
+    )
+    new_units = subject_in.units if subject_in.units is not None else parse_units(subject.units)
+    try:
+        check_syllabus(new_units, new_outcomes)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     if subject_in.name is not None:
         subject.name = subject_in.name
@@ -132,6 +156,13 @@ async def update_subject(
         subject.school = subject_in.school
     if subject_in.program is not None:
         subject.program = subject_in.program.strip()
+    # Applies from the next question asked, including in vivas already under way.
+    subject.bloom_min, subject.bloom_max = new_min, new_max
+    # Applies from the next question asked; questions already asked keep their unit and outcome tags.
+    if subject_in.course_outcomes is not None:
+        subject.course_outcomes = [o.model_dump() for o in new_outcomes]
+    if subject_in.units is not None:
+        subject.units = [u.model_dump() for u in new_units]
     if subject_in.proctoring_mode is not None:
         # Applies to vivas started from now on; each viva keeps the mode it was taken under.
         subject.proctoring_mode = subject_in.proctoring_mode

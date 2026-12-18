@@ -26,6 +26,7 @@ from app.services.bloom import level_label
 from app.services.lti import schedule_grade_sync
 from app.services.proctoring_monitor import coverage_text
 from app.services.report_pdf import build_session_pdf
+from app.services.syllabus import parse_units, unit_cell
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -256,6 +257,7 @@ async def export_session_csv(
     output = io.StringIO()
     writer = csv.writer(output)
     student = session.student
+    units = parse_units(session.subject.units if session.subject else None)
     student_cells = [
         (student.register_number or "") if student else "",
         student.full_name if student else "Unknown",
@@ -266,6 +268,8 @@ async def export_session_csv(
             "Student",
             "Turn #",
             "Bloom's Level",
+            "Unit",
+            "Course Outcome",
             "Topic",
             "Question",
             "Student Transcript",
@@ -284,6 +288,8 @@ async def export_session_csv(
                 *student_cells,
                 turn.turn_number,
                 level_label(turn.bloom_level),
+                unit_cell(units, turn.unit_number),
+                turn.course_outcome or "",
                 turn.topic,
                 turn.question_text,
                 turn.transcript or "",

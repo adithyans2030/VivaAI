@@ -253,8 +253,12 @@ GRADING_WEIGHTS: Dict[Optional[int], Tuple[float, float, float, float]] = {
 }
 
 
-def clamp_level(level: int) -> int:
-    return max(MIN_LEVEL, min(MAX_LEVEL, int(level)))
+def clamp_level(level: int, lowest: int = MIN_LEVEL, highest: int = MAX_LEVEL) -> int:
+    """level kept within lowest..highest, which are themselves kept within 1..6."""
+    lowest, highest = max(MIN_LEVEL, lowest), min(MAX_LEVEL, highest)
+    if lowest > highest:
+        lowest = highest
+    return max(lowest, min(highest, int(level)))
 
 
 def level_label(level: Optional[int]) -> str:
@@ -268,24 +272,27 @@ def get_discipline(key: Optional[str]) -> Discipline:
     return DISCIPLINES.get(key or DEFAULT_DISCIPLINE, DISCIPLINES[DEFAULT_DISCIPLINE])
 
 
-def next_level(history: Sequence[Tuple[Optional[int], Optional[float]]]) -> int:
+def next_level(
+    history: Sequence[Tuple[Optional[int], Optional[float]]],
+    lowest: int = MIN_LEVEL,
+    highest: int = MAX_LEVEL,
+) -> int:
     """The level of the next question, from the (level, score) of the questions asked so far.
 
     Only questions that have a level count (not the warm-up). With none yet, start at START_LEVEL.
     Otherwise move from the last question's level: up after a strong answer, down after a weak
-    one, and stay after a middling answer or one that could not be graded.
+    one, and stay after a middling answer or one that could not be graded. The result always lies
+    in the subject's range lowest..highest, set by the teacher (1..6 when not set).
     """
     leveled = [(lvl, score) for lvl, score in history if lvl is not None]
     if not leveled:
-        return START_LEVEL
+        return clamp_level(START_LEVEL, lowest, highest)
     level, score = leveled[-1]
-    if score is None:
-        return clamp_level(level)
-    if score >= CLIMB_AT:
-        return clamp_level(level + 1)
-    if score < DROP_BELOW:
-        return clamp_level(level - 1)
-    return clamp_level(level)
+    if score is not None and score >= CLIMB_AT:
+        level += 1
+    elif score is not None and score < DROP_BELOW:
+        level -= 1
+    return clamp_level(level, lowest, highest)
 
 
 def grading_weights(level: Optional[int]) -> Tuple[float, float, float, float]:

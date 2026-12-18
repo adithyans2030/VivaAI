@@ -13,11 +13,13 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.logging import logger
 from app.models.session import SessionStatus, VivaSession
+from app.models.subject import Subject
 from app.models.turn import Turn
 from app.services.authenticity import AuthenticityReport, get_authenticity_analyzer
 from app.services.bloom import bloom_breakdown, level_label
 from app.services.examiner import ExaminerService, get_examiner_service
 from app.services.grader import GraderResult, GraderService, get_grader_service
+from app.services.syllabus import outcome_breakdown, parse_outcomes, parse_units, unit_breakdown
 
 
 class VivaSessionOrchestrator:
@@ -88,6 +90,8 @@ class VivaSessionOrchestrator:
                 # The probe is pitched relative to the question it follows.
                 "bloom_level": last_turn.bloom_level,
                 "score": last_turn.score_0_10,
+                "unit_number": last_turn.unit_number,
+                "course_outcome": last_turn.course_outcome,
             }
 
         # Formulate next question adaptively
@@ -105,6 +109,10 @@ class VivaSessionOrchestrator:
             bloom_history=[(t.bloom_level, t.score_0_10) for t in session.turns],
             discipline=session.subject.school if session.subject else None,
             program=session.subject.program if session.subject else "",
+            bloom_range=(session.subject.bloom_min, session.subject.bloom_max) if session.subject else (1, 6),
+            units=parse_units(session.subject.units) if session.subject else [],
+            outcomes=parse_outcomes(session.subject.course_outcomes) if session.subject else [],
+            syllabus_history=[(t.unit_number, t.course_outcome) for t in session.turns],
         )
 
         # Update session status
@@ -120,6 +128,8 @@ class VivaSessionOrchestrator:
             question_text=gen_q.question_text,
             question_type=gen_q.question_type,
             bloom_level=gen_q.bloom_level,
+            unit_number=gen_q.unit_number,
+            course_outcome=gen_q.course_outcome,
             topic=gen_q.topic,
             source_references=gen_q.source_references,
             expected_key_points=gen_q.expected_key_points,
@@ -246,6 +256,11 @@ class VivaSessionOrchestrator:
     ) -> Dict[str, Any]:
         """Compute aggregated scores, authenticity summary, and finalize session."""
         session.status = SessionStatus.COMPLETED
+        # Callers do not always load session.subject, and an async session cannot lazy-load it.
+        # db.get reuses the loaded subject when there is one.
+        subject = await db.get(Subject, session.subject_id)
+        outcomes = parse_outcomes(subject.course_outcomes if subject else None)
+        units = parse_units(subject.units if subject else None)
 
         # The warm-up only captures the speaking baseline; it never counts toward the grade.
         scored_turns = [t for t in session.turns if t.score_0_10 is not None and t.question_type != "warmup"]
@@ -293,6 +308,16 @@ class VivaSessionOrchestrator:
                 "disclaimer": "Advisory signal to support teacher judgment — not an automated accusation.",
             },
             # Graded questions per Bloom's level, with the average score at each.
+            # Graded questions per course outcome and per unit; outcomes and units no question
+            # reached are listed too. Empty lists when the subject has no syllabus.
+            "outcome_breakdown": outcome_breakdown(
+                outcomes,
+                [(t.course_outcome, t.score_0_10) for t in session.turns if t.question_type != "warmup"],
+            ),
+            "unit_breakdown": unit_breakdown(
+                units,
+                [(t.unit_number, t.score_0_10) for t in session.turns if t.question_type != "warmup"],
+            ),
             "bloom_breakdown": bloom_breakdown(
                 [(t.bloom_level, t.score_0_10) for t in session.turns if t.question_type != "warmup"]
             ),
@@ -303,6 +328,8 @@ class VivaSessionOrchestrator:
                     "question_type": t.question_type,
                     "bloom_level": t.bloom_level,
                     "bloom_label": level_label(t.bloom_level),
+                    "unit_number": t.unit_number,
+                    "course_outcome": t.course_outcome,
                     "student_transcript": t.transcript,
                     "score_0_10": t.score_0_10,
                     "feedback": t.feedback,

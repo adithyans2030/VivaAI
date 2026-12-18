@@ -11,6 +11,7 @@ from app.models.session import VivaSession
 from app.models.turn import Turn
 from app.services.bloom import bloom_breakdown, level_label
 from app.services.proctoring_monitor import coverage_text
+from app.services.syllabus import outcome_breakdown, parse_outcomes, parse_units, unit_cell
 
 ADVISORY_NOTE = (
     "Authenticity results are ADVISORY ONLY: indicators to prompt a conversation with the student, "
@@ -124,6 +125,22 @@ def build_session_pdf(session: VivaSession, turns: Sequence[Turn]) -> bytes:
                 for row in levels
             ),
         )
+    outcomes = parse_outcomes(session.subject.course_outcomes if session.subject else None)
+    graded = [t for t in turns if t.question_type != "warmup"]
+    by_outcome = outcome_breakdown(outcomes, [(t.course_outcome, t.score_0_10) for t in graded])
+    if by_outcome:
+        pdf.label_value(
+            "By course outcome",
+            "; ".join(
+                f"{row['code']}: "
+                + (
+                    f"{_fmt_score(row['average_score'])} ({row['questions']} question{'' if row['questions'] == 1 else 's'})"
+                    if row["questions"]
+                    else "not assessed"
+                )
+                for row in by_outcome
+            ),
+        )
     pdf.ln(3)
 
     # Advisory panel: shaded box so it cannot be mistaken for a verdict.
@@ -167,11 +184,17 @@ def build_session_pdf(session: VivaSession, turns: Sequence[Turn]) -> bytes:
         pdf.para(session.teacher_notes, size=9.5, gap=4)
 
     pdf.para(f"Questions ({len(turns)})", size=13, bold=True, gap=2)
+    units = parse_units(session.subject.units if session.subject else None)
     for turn in sorted(turns, key=lambda t: t.turn_number):
         pdf.para(f"Q{turn.turn_number}. {turn.question_text}", size=10.5, bold=True, gap=1)
         pdf.label_value("Type / topic", f"{turn.question_type} / {turn.topic}")
         if turn.bloom_level is not None:
             pdf.label_value("Bloom's level", level_label(turn.bloom_level))
+        if turn.unit_number is not None or turn.course_outcome:
+            pdf.label_value(
+                "Unit / outcome",
+                " / ".join(x for x in (unit_cell(units, turn.unit_number), turn.course_outcome or "") if x),
+            )
         pdf.label_value(
             "Score", "Warm-up (not scored)" if turn.question_type == "warmup" else _fmt_score(turn.score_0_10)
         )

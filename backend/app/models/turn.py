@@ -31,6 +31,10 @@ class Turn(Base):
     # Bloom's taxonomy level 1 (Remember) to 6 (Create). None for the warm-up, for a fallback
     # question, and for turns from before levels existed.
     bloom_level: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Syllabus unit the question was drawn from and course outcome it assesses (e.g. 2, "CO3").
+    # None when the subject has no syllabus, for the warm-up and for a fallback question.
+    unit_number: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    course_outcome: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
     source_references: Mapped[Optional[List[Dict[str, Any]]]] = mapped_column(JSON, nullable=True)
     # What a good answer covers, written by the examiner model; the grader marks against it.
     # Internal: never sent to the student.

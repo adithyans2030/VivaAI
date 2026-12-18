@@ -355,3 +355,124 @@ def test_subject_school_defaults_to_general_and_rejects_unknown() -> None:
     assert SubjectCreate(name="Torts", code="LAW1", school="law", program="BA LLB").school == "law"
     with pytest.raises(ValueError):
         SubjectCreate(name="X1", code="X1", school="astrology")  # type: ignore[arg-type]
+
+
+# --------------------------------------------------------------------------- Teacher-set level range
+
+
+@pytest.mark.parametrize(
+    "history, lowest, highest, expected",
+    [
+        ([], 3, 6, 3),  # the start level is lifted into the range
+        ([], 1, 1, 1),  # ...or lowered into it
+        ([(4, 9.0)], 1, 4, 4),  # strong at the ceiling: stays at the ceiling
+        ([(3, 2.0)], 3, 6, 3),  # weak at the floor: stays at the floor
+        ([(5, 6.0)], 1, 3, 3),  # range narrowed mid-viva: pulled back inside
+        ([(2, 9.0)], 2, 2, 2),  # a one-level range never moves
+        ([(2, 9.0)], 1, 6, 3),  # full range: as before
+    ],
+)
+def test_next_level_stays_in_the_teachers_range(history: List[Any], lowest: int, highest: int, expected: int) -> None:
+    assert next_level(history, lowest, highest) == expected
+
+
+def test_probe_level_stays_in_the_range() -> None:
+    assert ExaminerService.probe_level({"bloom_level": 4, "score": 8.0}, 2, (1, 4)) == 4
+    assert ExaminerService.probe_level({"bloom_level": None}, 2, (3, 6)) == 3
+
+
+@pytest.mark.asyncio
+async def test_viva_respects_the_subjects_range(student_user: User) -> None:
+    questions = [
+        "How would you judge a merger between two rival Indian telecom firms?",
+        "Propose a capital structure for a family-run textile exporter in Tiruppur.",
+        "Defend or reject a buyback when the share price is below book value.",
+    ]
+    llm = ScriptedLLM([_question(q) for q in questions])
+    grader = FixedGrader([9.0, 2.0, 9.0])
+    orchestrator = VivaSessionOrchestrator(
+        examiner=ExaminerService(llm_provider=llm, rng=random.Random(2)), grader=grader
+    )
+    async with test_async_session() as db:
+        db.add(
+            Subject(
+                id="subj-range",
+                name="Strategic Finance",
+                code="RANGE1",
+                description="",
+                school="commerce_management",
+                bloom_min=5,
+                bloom_max=6,
+                teacher_id="t",
+            )
+        )
+        db.add(
+            VivaSession(
+                id="sess-range",
+                student_id=student_user.id,
+                subject_id="subj-range",
+                status=SessionStatus.IN_PROGRESS,
+                recording_consent=True,
+            )
+        )
+        db.add(
+            Turn(
+                session_id="sess-range",
+                turn_number=1,
+                question_text="Hi",
+                question_type="warmup",
+                transcript="Hello",
+                score_0_10=5,
+            )
+        )
+        await db.commit()
+
+        levels = []
+        for _ in range(3):
+            turn, _done = await orchestrator.get_or_create_next_question(db, "sess-range")
+            assert turn is not None
+            levels.append(turn.bloom_level)
+            await orchestrator.evaluate_turn_submission(
+                db=db,
+                session_id="sess-range",
+                turn_id=turn.id,
+                student_transcript="An answer.",
+                word_timestamps=[],
+                audio_duration_seconds=2.0,
+                onset_latency_seconds=1.0,
+            )
+
+    # Starts at the floor (L5, not L2), climbs to L6, a weak answer drops it back to the floor only.
+    assert levels == [5, 6, 5]
+
+
+@pytest.mark.asyncio
+async def test_api_sets_and_checks_the_range(client: Any, teacher_user: User) -> None:
+    from app.core.security import create_access_token
+
+    headers = {"Authorization": f"Bearer {create_access_token(subject=teacher_user.id, role=teacher_user.role.value)}"}
+    resp = await client.post(
+        "/api/v1/subjects", headers=headers, json={"name": "Intro Law", "code": "LAW101", "bloom_max": 4}
+    )
+    assert resp.status_code == 201
+    subject = resp.json()
+    assert (subject["bloom_min"], subject["bloom_max"]) == (1, 4)
+
+    bad = await client.post(
+        "/api/v1/subjects", headers=headers, json={"name": "Odd", "code": "ODD1", "bloom_min": 5, "bloom_max": 3}
+    )
+    assert bad.status_code == 422
+    out_of_scale = await client.post(
+        "/api/v1/subjects", headers=headers, json={"name": "Odd", "code": "ODD2", "bloom_max": 7}
+    )
+    assert out_of_scale.status_code == 422
+
+    # Updating one end is checked against the stored other end, and a rejected update changes nothing.
+    clash = await client.put(
+        f"/api/v1/subjects/{subject['id']}", headers=headers, json={"bloom_min": 5, "school": "law"}
+    )
+    assert clash.status_code == 422 and "L5" in clash.text
+    unchanged = (await client.get(f"/api/v1/subjects/{subject['id']}", headers=headers)).json()
+    assert (unchanged["school"], unchanged["bloom_min"]) == ("general", 1)
+    ok = await client.put(f"/api/v1/subjects/{subject['id']}", headers=headers, json={"bloom_min": 2, "bloom_max": 5})
+    assert ok.status_code == 200 and (ok.json()["bloom_min"], ok.json()["bloom_max"]) == (2, 5)
