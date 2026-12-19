@@ -40,7 +40,9 @@ class ScriptedLLM(MockLLMProvider):
         self.replies = list(replies)
         self.prompts: List[str] = []
 
-    async def generate_json(self, prompt: str, system: Optional[str] = None) -> Dict[str, Any]:
+    async def generate_json(
+        self, prompt: str, system: Optional[str] = None, schema: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         self.prompts.append(prompt)
         if not self.replies:
             raise RuntimeError("model offline")

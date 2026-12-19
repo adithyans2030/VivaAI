@@ -34,6 +34,8 @@ class SubjectBase(BaseModel):
     units: List[SyllabusUnit] = []
     # Advisory by default; "required" (opt-in) holds each new question until proctoring is running.
     proctoring_mode: ProctoringMode = "advisory"
+    # Compare voices and random photos after each viva. Opt-in: this processes biometric data.
+    identity_checks: bool = False
 
 
 class SubjectCreate(SubjectBase):
@@ -58,6 +60,7 @@ class SubjectUpdate(BaseModel):
     course_outcomes: Optional[List[CourseOutcome]] = None
     units: Optional[List[SyllabusUnit]] = None
     proctoring_mode: Optional[ProctoringMode] = None
+    identity_checks: Optional[bool] = None
 
 
 class SubjectResponse(SubjectBase):

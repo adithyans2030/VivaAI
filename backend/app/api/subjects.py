@@ -17,10 +17,17 @@ from app.models.session import VivaSession
 from app.models.subject import Subject
 from app.models.user import User, UserRole
 from app.schemas.subject import SubjectCreate, SubjectDetailResponse, SubjectResponse, SubjectUpdate
+from app.services.identity_models import SETUP_HINT, models_ready
 from app.services.rag import get_rag_store
 from app.services.syllabus import check_syllabus, parse_outcomes, parse_units
 
 router = APIRouter(prefix="/subjects", tags=["subjects"])
+
+
+def _ensure_checks_can_run() -> None:
+    """Refuse to switch the checks on where they would silently never run."""
+    if not models_ready():
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=SETUP_HINT)
 
 
 async def _ensure_code_free(db: AsyncSession, code: str) -> None:
@@ -66,6 +73,8 @@ async def create_subject(
     """Create a new subject (Teacher/Admin only)."""
     code = subject_in.code.strip().upper()
     await _ensure_code_free(db, code)
+    if subject_in.identity_checks:
+        _ensure_checks_can_run()
 
     subject = Subject(
         name=subject_in.name,
@@ -78,6 +87,7 @@ async def create_subject(
         course_outcomes=[o.model_dump() for o in subject_in.course_outcomes],
         units=[u.model_dump() for u in subject_in.units],
         proctoring_mode=subject_in.proctoring_mode,
+        identity_checks=subject_in.identity_checks,
         teacher_id=teacher.id,
     )
     db.add(subject)
@@ -124,6 +134,8 @@ async def update_subject(
             detail="You can only modify subjects you created",
         )
     # Checked before anything changes, so a rejected update leaves the subject as it was.
+    if subject_in.identity_checks and not subject.identity_checks:
+        _ensure_checks_can_run()
     new_min = subject_in.bloom_min if subject_in.bloom_min is not None else subject.bloom_min
     new_max = subject_in.bloom_max if subject_in.bloom_max is not None else subject.bloom_max
     if new_min > new_max:
@@ -166,6 +178,8 @@ async def update_subject(
     if subject_in.proctoring_mode is not None:
         # Applies to vivas started from now on; each viva keeps the mode it was taken under.
         subject.proctoring_mode = subject_in.proctoring_mode
+    if subject_in.identity_checks is not None:
+        subject.identity_checks = subject_in.identity_checks  # likewise, from the next viva on
 
     await db.flush()
     await db.refresh(subject)

@@ -350,7 +350,7 @@ export default function StudentVivaPage() {
   };
 
   // Start Real Exam Flow
-  const handleProceedAfterConsent = async () => {
+  const handleProceedAfterConsent = async (identityChecks: boolean) => {
     const proctored = (selectedSubject?.proctoring_mode ?? "advisory") !== "off";
     // Browsers only allow full screen from a click, so request it before anything is awaited.
     if (proctored) enterFullscreen();
@@ -366,8 +366,8 @@ export default function StudentVivaPage() {
         selectedSubject.id,
         selectedSubject.id === ltiSubjectId ? ltiLaunchId : null
       );
-      // 2. Record explicit student recording consent
-      await api.recordConsent(sess.id, true);
+      // 2. Record the student's consent to recording, and separately to the voice and photo checks
+      await api.recordConsent(sess.id, true, identityChecks);
       setSession(sess);
 
       if (proctored) {
@@ -431,6 +431,7 @@ export default function StudentVivaPage() {
           if (st === "processing" || st === "completed") setExaminerState(st);
           if (st === "processing") setEvaluatingSince((since) => since ?? Date.now());
         },
+        onPhotoRequest: ({ id }) => void proctorRef.current?.answerPhotoRequest(id),
         onError: (err) => {
           if (err.code === "PROCTORING_REQUIRED") {
             // Not a failure: the question waits until proctoring works (see the notice under the orb).
@@ -698,14 +699,17 @@ export default function StudentVivaPage() {
       {session && examinerState !== "completed" && <ProctorPreview stream={cameraStream} status={proctorStatus} />}
       <ProctorToast warning={examinerState === "completed" ? null : proctorWarning} onDismiss={dismissWarning} />
 
-      {/* Microphone Check Modal */}
-      <MicCheckModal
-        isOpen={isMicModalOpen}
-        onCancel={() => setIsMicModalOpen(false)}
-        onConsentAndProceed={handleProceedAfterConsent}
-        subjectName={selectedSubject?.name || "Viva Voce"}
-        proctoringMode={selectedSubject?.proctoring_mode}
-      />
+      {/* Microphone Check Modal: mounted only while open, so consent is given afresh for every viva */}
+      {isMicModalOpen && (
+        <MicCheckModal
+          isOpen
+          onCancel={() => setIsMicModalOpen(false)}
+          onConsentAndProceed={(identityChecks) => void handleProceedAfterConsent(identityChecks)}
+          subjectName={selectedSubject?.name || "Viva Voce"}
+          proctoringMode={selectedSubject?.proctoring_mode}
+          identityChecks={selectedSubject?.identity_checks}
+        />
+      )}
     </div>
   );
 }

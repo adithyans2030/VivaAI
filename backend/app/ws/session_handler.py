@@ -18,6 +18,7 @@ from app.models.turn import Turn
 from app.models.user import User
 from app.schemas.proctoring import ProctorHeartbeat
 from app.services.audio_conversion import transcode_to_wav
+from app.services.identity_checks import ask_for_photos, status_of
 from app.services.proctoring_monitor import handle_heartbeat, holds_next_question
 from app.services.session_state import get_viva_orchestrator
 from app.services.stt import get_stt_provider
@@ -94,6 +95,7 @@ async def viva_session_websocket(
         if session.status == SessionStatus.CREATED:
             session.status = SessionStatus.IN_PROGRESS
             await db.commit()
+        photo_checks = status_of(session) == "on"
 
     await manager.connect(session_id, websocket)
 
@@ -106,6 +108,13 @@ async def viva_session_websocket(
     # Prepare audio output directory for this session
     session_audio_dir = settings.AUDIO_STORAGE_PATH / session_id
     session_audio_dir.mkdir(parents=True, exist_ok=True)
+
+    # Asks for camera pictures at random moments while this connection lasts (opt-in, see identity_checks).
+    photo_task = None
+    if photo_checks:
+        photo_task = asyncio.create_task(
+            ask_for_photos(session_id, lambda message: manager.send_json(session_id, message), async_session_factory)
+        )
 
     try:
         while True:
@@ -500,4 +509,6 @@ async def viva_session_websocket(
             },
         )
     finally:
+        if photo_task:
+            photo_task.cancel()
         await manager.disconnect(session_id, websocket)

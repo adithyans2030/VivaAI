@@ -15,6 +15,8 @@ from app.core.config import settings
 from app.core.database import async_session_factory, init_db
 from app.core.errors import VivaIQError, vivaiq_exception_handler
 from app.core.logging import logger, setup_logging
+from app.services.identity_checks import resume_pending
+from app.services.identity_models import models_ready
 from app.services.rag import sync_documents_into_vector_store
 from app.services.retention import run_retention_forever
 from app.ws.session_handler import router as ws_router
@@ -29,16 +31,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     retention_task = None
     sync_task = None
     stt_task = None
+    checks_task = None
     if settings.ENVIRONMENT != "testing":
         retention_task = asyncio.create_task(run_retention_forever(async_session_factory))
         sync_task = asyncio.create_task(sync_documents_into_vector_store())
         # Load Whisper now, off the event loop, so the first student answer is not stuck behind
         # a 20-60 s model load while the UI just shows "Evaluating".
         stt_task = asyncio.create_task(asyncio.to_thread(_preload_stt))
+        checks_task = asyncio.create_task(resume_pending(async_session_factory))
     logger.info("Database schema initialized. VivaIQ ready.")
     yield
     logger.info("Shutting down VivaIQ services...")
-    for task in (retention_task, sync_task, stt_task):
+    for task in (retention_task, sync_task, stt_task, checks_task):
         if task:
             task.cancel()
 
@@ -131,6 +135,7 @@ async def readiness_check() -> dict:
         "stt_model_loaded": stt_model_loaded,
         "stt_active_device": stt_device,
         "tts_provider": settings.TTS_PROVIDER,
+        "identity_checks_ready": models_ready(),
         "chroma_active": chroma_active,
         "rag_store_mode": "chromadb" if chroma_active else "in_memory_tfidf",
     }

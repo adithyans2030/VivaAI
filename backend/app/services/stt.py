@@ -84,7 +84,7 @@ class MockSTTProvider(BaseSTTProvider):
         )
 
 
-def _read_pcm16_wav(audio: Union[bytes, Path, str]) -> Optional[Any]:
+def read_pcm16_wav(audio: Union[bytes, Path, str]) -> Optional[Any]:
     """Return float32 samples for a 16 kHz mono 16-bit WAV, or None for anything else."""
     import wave
 
@@ -221,7 +221,7 @@ class WhisperSTTProvider(BaseSTTProvider):
 
         # Prefer handing Whisper raw samples: our pipeline already produces 16 kHz mono WAV, and this
         # avoids faster-whisper's PyAV decoder, whose API changes between releases (av 19 broke it).
-        pcm = _read_pcm16_wav(audio_data)
+        pcm = read_pcm16_wav(audio_data)
         audio_source: Any
         if pcm is not None:
             audio_source = pcm

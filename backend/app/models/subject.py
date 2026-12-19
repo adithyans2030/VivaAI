@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
-from sqlalchemy import JSON, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -37,6 +37,9 @@ class Subject(Base):
     proctoring_mode: Mapped[str] = mapped_column(
         String(16), default="advisory", server_default="advisory", nullable=False
     )
+    # Compare each viva's voices and random photos with each other after it ends (opt-in, because
+    # that is processing biometric data). Needs proctoring on; see services/identity_checks.py.
+    identity_checks: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     teacher_id: Mapped[str] = mapped_column(
         String(36),
         ForeignKey("users.id", ondelete="CASCADE"),

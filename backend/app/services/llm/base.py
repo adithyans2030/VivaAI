@@ -64,8 +64,10 @@ class BaseLLMProvider(ABC):
         pass
 
     @abstractmethod
-    async def generate_json(self, prompt: str, system: Optional[str] = None) -> Dict[str, Any]:
-        """Generate structured JSON validated against a schema."""
+    async def generate_json(
+        self, prompt: str, system: Optional[str] = None, schema: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
+        """Generate a JSON object. Ollama is held to `schema` when one is given; other providers ignore it."""
         pass
 
     @abstractmethod

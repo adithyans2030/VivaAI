@@ -14,6 +14,7 @@ think, samples, prompt file) are experiments: move one into the app only once it
 
 import argparse
 import asyncio
+import hashlib
 import json
 import math
 import os
@@ -92,6 +93,33 @@ def load_testset(path: Path = TESTSET) -> List[Dict[str, Any]]:
     return items
 
 
+# What the model must reply with, for Ollama's structured output (--schema).
+_SCORE = {"type": "number", "minimum": 0, "maximum": 10}
+_TEXTS = {"type": "array", "items": {"type": "string"}, "maxItems": 3}
+REPLY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "key_points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer"},
+                    "covered": {"type": "string", "enum": ["yes", "partly", "no"]},
+                },
+                "required": ["n", "covered"],
+            },
+        },
+        "incorrect_claims": _TEXTS,
+        "rubric": {"type": "object", "properties": {c: _SCORE for c in CRITERIA}, "required": list(CRITERIA)},
+        "feedback": {"type": "string"},
+        "followup_needed": {"type": "boolean"},
+        "followup_type": {"type": "string", "enum": ["probe", "elaboration", "clarification", "none"]},
+    },
+    "required": ["key_points", "incorrect_claims", "rubric", "feedback", "followup_needed", "followup_type"],
+}
+
+
 # ---- providers ------------------------------------------------------------------------------
 
 
@@ -119,6 +147,8 @@ def build_provider(spec: str, args: argparse.Namespace) -> Any:
                 payload["options"] = {**payload.get("options", {}), **options}
             if args.think is not None:
                 payload["think"] = args.think == "on"
+            if args.schema:
+                payload["format"] = REPLY_SCHEMA
             return payload
 
     provider = EvalOllama(model=model, temperature=args.temperature)
@@ -139,7 +169,8 @@ class Recorder:
             data = await original(url, payload, headers)
             call = {"seconds": round(time.perf_counter() - started, 2)}
             if isinstance(data, dict):
-                for key in ("prompt_eval_count", "eval_count", "done_reason"):
+                # The raw reply is kept so a parser change can be checked without grading again.
+                for key in ("prompt_eval_count", "eval_count", "done_reason", "response"):
                     if key in data:
                         call[key] = data[key]
             self.calls.append(call)
@@ -202,18 +233,7 @@ async def run_model(spec: str, items: List[Dict[str, Any]], args: argparse.Names
     if args.prompt_file:
         grader.grading_prompt_template = Path(args.prompt_file).read_text(encoding="utf-8")
 
-    records = []
-    for n, item in enumerate(items, start=1):
-        for repeat in range(args.repeats):
-            record = await grade_item(grader, recorder, item, args.samples)
-            record["repeat"] = repeat
-            records.append(record)
-            got = "FAILED" if record["failed"] else f"{record['score']:4.1f}"
-            print(
-                f"  [{n}/{len(items)}] {item['id']:7s} {item['answer_type']:22s} ref {item['target']:4.1f}  got {got}  ({record['seconds']:.1f}s)",
-                flush=True,
-            )
-    return {
+    run = {
         "label": args.label,
         "model": spec,
         "settings": {
@@ -224,11 +244,68 @@ async def run_model(spec: str, items: List[Dict[str, Any]], args: argparse.Names
             "seed": args.seed,
             "think": args.think,
             "samples": args.samples,
-            "repeats": args.repeats,
+            "schema": args.schema,
         },
-        "records": records,
-        "summary": summarize(records),
     }
+    done = saved_records(run)
+    wanted = {item["id"] for item in items}
+    others = [r for r in done.values() if r["id"] not in wanted]  # a --only run keeps the rest
+    records: List[Dict[str, Any]] = []
+    for n, item in enumerate(items, start=1):
+        inputs = fingerprint(grader.grading_prompt_template, item)
+        for repeat in range(args.repeats):
+            record = done.get((item["id"], repeat, inputs))
+            if record:
+                records.append(record)
+                continue
+            record = await grade_item(grader, recorder, item, args.samples)
+            record["repeat"] = repeat
+            record["inputs"] = inputs
+            records.append(record)
+            # Saved after every answer, so an interrupted run carries on where it stopped.
+            save({**run, "records": others + records})
+            got = "FAILED" if record["failed"] else f"{record['score']:4.1f}"
+            print(
+                f"  [{n}/{len(items)}] {item['id']:7s} {item['answer_type']:22s} ref {item['target']:4.1f}  got {got}  ({record['seconds']:.1f}s)",
+                flush=True,
+            )
+    rescore(records, items)
+    return {**run, "records": records, "summary": summarize(records)}
+
+
+def fingerprint(template: str, item: Dict[str, Any]) -> str:
+    """Identifies what the model was shown, so a saved grade is reused only for the same input."""
+    shown = [
+        template,
+        item["subject"],
+        item["question"],
+        item["answer"],
+        item["key_points"],
+        item["material"],
+        item["bloom"],
+    ]
+    return hashlib.sha256(json.dumps(shown).encode()).hexdigest()[:16]
+
+
+def saved_records(run: Dict[str, Any]) -> Dict[Tuple[str, int, str], Dict[str, Any]]:
+    """Grades already saved for this label and model, if they were made with the same settings."""
+    path = result_path(run)
+    if not path.exists():
+        return {}
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    if saved["settings"] != run["settings"]:
+        raise SystemExit(f"{path.name} was made with different settings. Use another --label, or delete it.")
+    return {(r["id"], r["repeat"], r["inputs"]): r for r in saved["records"]}
+
+
+def rescore(records: List[Dict[str, Any]], items: List[Dict[str, Any]]) -> None:
+    """Point saved grades at the workbook's current reference scores, after a teacher has edited them."""
+    by_id = {i["id"]: i for i in items}
+    for record in records:
+        item = by_id.get(record["id"])
+        if item:
+            record["target"] = item["target"]
+            record["target_criteria"] = {c: item[c] for c in CRITERIA}
 
 
 # ---- metrics --------------------------------------------------------------------------------
@@ -378,10 +455,14 @@ def table(runs: List[Dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def save(run: Dict[str, Any]) -> Path:
-    RESULTS.mkdir(parents=True, exist_ok=True)
+def result_path(run: Dict[str, Any]) -> Path:
     safe = run["model"].replace(":", "_").replace("/", "_")
-    path = RESULTS / f"{run['label']}__{safe}.json"
+    return RESULTS / f"{run['label']}__{safe}.json"
+
+
+def save(run: Dict[str, Any]) -> Path:
+    path = result_path(run)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(run, indent=2), encoding="utf-8")
     return path
 
@@ -400,21 +481,28 @@ def main() -> None:
     parser.add_argument("--think", choices=["on", "off"], help="Ollama thinking mode, for models that have one")
     parser.add_argument("--samples", type=int, default=1, help="grade each answer N times and take the median")
     parser.add_argument("--repeats", type=int, default=1, help="grade each answer N times to measure consistency")
+    parser.add_argument("--schema", action="store_true", help="hold Ollama to the reply's JSON schema")
     parser.add_argument("--timeout", type=float, default=180.0, help="seconds per LLM call")
     parser.add_argument("--report", action="store_true", help="print a comparison of every saved run")
     args = parser.parse_args()
-
-    if args.report:
-        runs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(RESULTS.glob("*.json"))]
-        print(table(runs))
-        return
-    if not args.models:
-        parser.error("--models is required unless --report is given")
 
     items = load_testset(Path(args.testset))
     if args.only:
         wanted = {w.strip() for w in args.only.split(",")}
         items = [i for i in items if i["qid"] in wanted or i["id"] in wanted]
+
+    if args.report:
+        runs = [json.loads(p.read_text(encoding="utf-8")) for p in sorted(RESULTS.glob("*.json"))]
+        ids = {i["id"] for i in items}
+        for run in runs:
+            run["records"] = [r for r in run["records"] if r["id"] in ids]
+            rescore(run["records"], items)
+            run["summary"] = summarize(run["records"])
+        print(table([run for run in runs if run["records"]]))
+        return
+    if not args.models:
+        parser.error("--models is required unless --report is given")
+
     reviewed = sum(i["reviewed"] for i in items)
     print(f"{len(items)} answers ({reviewed} reviewed by a teacher, the rest draft scores)")
 
@@ -422,7 +510,6 @@ def main() -> None:
     for spec in args.models:
         print(f"\n{args.label}: {spec}")
         run = asyncio.run(run_model(spec, items, args))
-        print(f"  saved {save(run)}")
         runs.append(run)
     print()
     print(table(runs))

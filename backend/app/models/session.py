@@ -84,6 +84,9 @@ class VivaSession(Base):
     proctoring_coverage: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     # Counters and monitoring state; see services/proctoring_monitor.py
     proctoring_stats: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Voice and photo checks: {"status": ..., "voice": ..., "photos": ...}; None when the subject did not
+    # ask for them. Holds similarity figures only, never voice or face vectors. See services/identity_checks.py
+    identity_checks: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     # Set when the viva was started from a Moodle activity: its score goes to that activity's gradebook column.
     lti_resource_link_id: Mapped[Optional[str]] = mapped_column(

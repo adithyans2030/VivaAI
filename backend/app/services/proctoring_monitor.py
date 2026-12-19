@@ -218,6 +218,12 @@ def server_time(session: VivaSession, offset_ms: int, now: datetime) -> datetime
     return min(anchor + timedelta(milliseconds=offset_ms), now)
 
 
+def server_offset_ms(session: VivaSession, when: datetime) -> int:
+    """The other way round: a server-clock moment as an offset on the proctoring clock."""
+    anchor = _parse((session.proctoring_stats or {}).get("anchor"))
+    return max(0, _ms(when - anchor)) if anchor else 0
+
+
 def turn_at(turns: Sequence[Turn], when: datetime) -> Optional[int]:
     """The question that was open at `when` (None before the first question)."""
     current = None

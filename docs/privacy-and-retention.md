@@ -22,13 +22,24 @@ the server. It reflects the current code; if you change providers or deployment,
 | **Proctoring events**: kind (face not visible, another person, looking away, left the tab, switched window, left full screen, copy/paste, second screen, camera stopped), time into the viva, duration | During the viva | Database (`proctor_events`), advisory summary on `viva_sessions` |
 | **Proctoring heartbeats** (every 15 s over the viva connection): camera on/off, face check running, tab visible, full screen, and how many camera frames were analysed and showed one face. Counts only: no images, no face measurements | During the viva | Folded into counters and a coverage figure on `viva_sessions`; gaps are stored as `unmonitored` proctoring events |
 | **Proctoring snapshots**: one 320 px JPEG at the moment a *camera* event is flagged (at most 40 per viva) | During the viva | Disk: `PROCTORING_STORAGE_PATH/<session_id>/` |
+| **Random photos** (opt-in voice and photo checks only): up to 12 camera photos, 640 px, taken when the server asks | During the viva | Same folder. After the viva, photos with nothing wrong are deleted once compared, except one |
+| **Voice and photo check results** (opt-in): how alike the answers and photos are (numbers from -1 to 1), which ones differ, and whether the student agreed | When the viva ends | Database (`viva_sessions.identity_checks`, `proctor_events`) |
 
 **Camera proctoring runs on the student's device.** The browser's face detector (MediaPipe, served by
 this app, not a third-party CDN) looks at the camera to count faces and estimate head direction. Video is
-never uploaded or stored; only the events above and a snapshot at a flagged moment leave the device.
+never uploaded or stored; only the events above and a snapshot at a flagged moment leave the device
+(plus the random photos, where the opt-in checks below are used).
 No emotion recognition is performed. Live captions shown to the student come from the browser's
 own speech recognition (Chrome/Edge may process this audio on the browser vendor's servers); they are
 not stored. The stored transcript is produced by the server's Whisper model.
+
+**Voice and photo checks process biometric data.** They are off unless a teacher turns them on for a
+subject *and* the student agrees. After the viva, the server turns each answer and each photo into a vector
+and compares the vectors with each other, to see whether the person changed. The vectors exist only in
+memory while this runs (usually under a minute or two) and are never stored, so there is no voiceprint or
+faceprint on file and nothing to match the student against later. Everything runs on this server. Before
+turning the checks on, confirm that your institution permits this kind of processing and has a legal basis
+for it. See [proctoring-checks.md](proctoring-checks.md).
 
 ## 2. Consent
 
@@ -37,6 +48,11 @@ A viva cannot start without consent: the WebSocket refuses audio (close code `44
 covers audio recording **and camera proctoring**; the dialog lists the proctoring rules and what is saved,
 and the viva cannot start without a working camera.
 Consent is stored with the session.
+
+Where a subject uses the **voice and photo checks**, the dialog asks about them separately, with its own
+unticked box. It is a real choice: a student who leaves it unticked takes the same viva, no random photos
+are taken and nothing is compared. The teacher sees a neutral note that the checks did not run; it does not
+raise the proctoring concern or put the viva in the review list.
 
 ## 3. Who can access what
 

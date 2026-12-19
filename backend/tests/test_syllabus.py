@@ -416,6 +416,6 @@ def test_subject_without_syllabus_reads_as_empty_lists() -> None:
     subject = Subject(id="s", name="Old", code="OLD1", description="", teacher_id="t", course_outcomes=None, units=None)
     subject.created_at = subject.updated_at = now
     subject.school, subject.program, subject.bloom_min, subject.bloom_max = "general", "", 1, 6
-    subject.proctoring_mode = "advisory"
+    subject.proctoring_mode, subject.identity_checks = "advisory", False
     response = SubjectResponse.model_validate(subject)
     assert response.units == [] and response.course_outcomes == []

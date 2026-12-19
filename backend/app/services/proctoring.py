@@ -23,8 +23,14 @@ ProctorKind = Literal[
     "copy_paste",
     "extended_display",
 ]
-# Recorded by the server itself: a stretch of the viva when no healthy heartbeat arrived.
-SERVER_KINDS = {"unmonitored"}
+# Recorded by the server itself; a browser may not send these.
+#   unmonitored   a stretch of the viva when no healthy heartbeat arrived
+#   photo_check   a camera picture the server asked for at a random moment (see identity_checks.py)
+#   voice_change  an answer that does not sound like the others
+#   second_voice  someone else speaking during an answer
+SERVER_KINDS = {"unmonitored", "photo_check", "voice_change", "second_voice"}
+# Of those, the ones that say how much was covered rather than what the student did.
+COVERAGE_KINDS = {"unmonitored"}
 Severity = Literal["none", "low", "medium", "high"]
 Concern = Literal["none", "low", "medium", "high"]
 
@@ -43,8 +49,10 @@ _SECONDS_15 = 15_000
 def severity_for(kind: str, duration_ms: Optional[int]) -> Severity:
     """How much one event matters, from its kind and (where it has one) how long it lasted."""
     d = duration_ms or 0
-    if kind == "started":
-        return "none"
+    if kind in ("started", "photo_check"):
+        return "none"  # a photo's severity is set once it has been looked at
+    if kind in ("voice_change", "second_voice"):
+        return "medium"
     if kind == "unmonitored":
         return "high" if d >= 60_000 else "medium"
     if kind in ("multiple_faces", "camera_unavailable"):
@@ -88,7 +96,19 @@ _REASONS: Dict[str, Tuple[str, bool]] = {
     "window_blur": ("Switched to another window", True),
     "fullscreen_exit": ("Left full screen", False),
     "copy_paste": ("Used copy or paste", False),
+    "voice_change": ("An answer sounded like a different person", False),
+    "second_voice": ("Another voice was heard during an answer", False),
     "unmonitored": ("Proctoring stopped reporting", True),
+}
+
+# A photo_check event's detail ("problem", else "status") -> phrase; photos that were fine are not listed
+_PHOTO_REASONS: Dict[str, str] = {
+    "different_face": "A random photo showed a different face",
+    "repeated": "The camera sent the same still picture again",
+    "multiple_faces": "A random photo showed more than one person",
+    "no_face": "A random photo showed no face",
+    "unreadable": "A random photo could not be read",
+    "unanswered": "A random photo request was not answered",
 }
 
 
@@ -103,6 +123,7 @@ def summarize(events: Iterable[_Event], dropped: int = 0) -> Tuple[Concern, List
     counts: Dict[str, int] = defaultdict(int)
     totals: Dict[str, int] = defaultdict(int)
     by_severity: Dict[str, int] = defaultdict(int)
+    photos: Dict[str, int] = defaultdict(int)
     detector_off = False
     for e in events:
         if e.kind == "started":
@@ -110,9 +131,16 @@ def summarize(events: Iterable[_Event], dropped: int = 0) -> Tuple[Concern, List
             if detail.get("camera") and detail.get("detector") is False:
                 detector_off = True
             continue
+        if e.kind == "photo_check":
+            detail = getattr(e, "detail", None) or {}
+            outcome = detail.get("problem") or detail.get("status")
+            if outcome in _PHOTO_REASONS:
+                photos[outcome] += 1
+                by_severity[e.severity] += 1
+            continue
         counts[e.kind] += 1
         totals[e.kind] += e.duration_ms or 0
-        if e.kind not in SERVER_KINDS:
+        if e.kind not in COVERAGE_KINDS:
             by_severity[e.severity] += 1
 
     if by_severity["high"] or by_severity["medium"] >= 3:
@@ -131,6 +159,7 @@ def summarize(events: Iterable[_Event], dropped: int = 0) -> Tuple[Concern, List
         )
     if detector_off:
         reasons.append("Face detection could not run on this device, so the camera was not checked")
+    reasons += [f"{phrase} {_times(photos[key])}" for key, phrase in _PHOTO_REASONS.items() if photos[key]]
     for kind, (phrase, timed) in _REASONS.items():
         n = counts.get(kind, 0)
         if not n:

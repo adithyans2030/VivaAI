@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Camera, Info, Loader2, ScanFace } from "lucide-react";
-import { api, type ProctorEvent, type ProctoringReport, type VivaSession } from "@/lib/api";
+import { api, type IdentityChecks, type ProctorEvent, type ProctoringReport, type VivaSession } from "@/lib/api";
 import { ProctorBadge, card } from "@/components/teacher/shared";
 import { errorText } from "@/lib/teacher";
 
@@ -15,7 +15,20 @@ const LABELS: Record<string, string> = {
   extended_display: "Second screen connected",
   camera_unavailable: "Camera stopped",
   unmonitored: "Proctoring not running",
+  voice_change: "Answer sounded like a different person",
+  second_voice: "Another voice during the answer",
 };
+
+/** A photo_check event's detail.problem, or its status when the photo never came. */
+const PHOTO_PROBLEMS: Record<string, string> = {
+  different_face: "Random photo: a different face",
+  repeated: "Random photo: the same still picture as before",
+  multiple_faces: "Random photo: more than one person",
+  no_face: "Random photo: no face",
+  unreadable: "Random photo: could not be read",
+  unanswered: "Random photo: not sent",
+};
+const photoProblem = (e: ProctorEvent) => PHOTO_PROBLEMS[String(e.detail?.problem ?? e.detail?.status)];
 
 /** Why the server saw no working proctoring for a stretch (detail.reason of an `unmonitored` event). */
 const UNMONITORED_REASONS: Record<string, string> = {
@@ -49,11 +62,15 @@ function describe(e: ProctorEvent): string {
   if (e.kind === "unmonitored" && typeof e.detail?.reason === "string") {
     parts.push(UNMONITORED_REASONS[e.detail.reason] ?? e.detail.reason);
   }
+  if (e.kind === "second_voice" && typeof e.detail?.from_s === "number" && typeof e.detail?.to_s === "number") {
+    parts.push(`listen from ${clock(e.detail.from_s * 1000)} to ${clock(e.detail.to_s * 1000)} in the recording`);
+    return parts.join(", ");
+  }
   if (e.duration_ms) parts.push(`for ${seconds(e.duration_ms)}`);
   return parts.join(", ");
 }
 
-function Snapshot({ sessionId, eventId }: { sessionId: string; eventId: string }) {
+function Snapshot({ sessionId, eventId, label = "View photo" }: { sessionId: string; eventId: string; label?: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "error">("idle");
 
@@ -62,7 +79,7 @@ function Snapshot({ sessionId, eventId }: { sessionId: string; eventId: string }
   }, [url]);
 
   if (url) {
-    return <img src={url} alt="Camera snapshot taken when this was flagged" className="mt-2 w-60 max-w-full rounded-lg border border-[var(--border-default)]" />;
+    return <img src={url} alt="Camera photo from this viva" className="mt-2 w-60 max-w-full rounded-lg border border-[var(--border-default)]" />;
   }
   return (
     <button
@@ -79,7 +96,7 @@ function Snapshot({ sessionId, eventId }: { sessionId: string; eventId: string }
       className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--accent-primary)] hover:underline disabled:opacity-60 cursor-pointer"
     >
       {state === "loading" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Camera className="w-3 h-3" />}
-      {state === "error" ? "Photo unavailable (it may have been deleted under the retention policy)" : "View photo"}
+      {state === "error" ? "Photo unavailable (it may have been deleted under the retention policy)" : label}
     </button>
   );
 }
@@ -94,6 +111,60 @@ function eventTime(e: ProctorEvent, windowStart: string | null): string {
 }
 
 const percent = (x: number) => `${Math.round(x * 100)}%`;
+
+const questions = (numbers: number[]) => numbers.map((n) => `Q${n}`).join(", ");
+
+const IDENTITY_STATUS: Partial<Record<IdentityChecks["status"], string>> = {
+  declined: "The student did not agree to these checks, which is their choice. Nothing was compared.",
+  unavailable: "The student agreed, but this server is not set up to run the checks. Nothing was compared.",
+  on: "These run when the viva ends.",
+  pending: "Comparing the recordings and photos now. Reload in a minute or two.",
+  failed: "The comparison could not be completed. The recordings are not affected.",
+};
+
+/** What the voice and photo checks compared and found. The findings themselves are also on the timeline. */
+function IdentitySection({ checks, sessionId, events }: { checks: IdentityChecks; sessionId: string; events: ProctorEvent[] }) {
+  const { voice, photos } = checks;
+  const reference = events.find((e) => e.id === photos?.reference_event_id && e.has_snapshot);
+  return (
+    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-card-subtle)] px-3.5 py-3 space-y-1.5 text-sm text-[var(--text-secondary)]">
+      <h3 className="text-xs font-semibold text-[var(--text-primary)]">Voice and photo checks</h3>
+      {checks.status !== "done" || !voice || !photos ? (
+        <p>{IDENTITY_STATUS[checks.status] ?? "No result."}</p>
+      ) : (
+        <>
+          <p>
+            <span className="font-medium text-[var(--text-primary)]">Voice: </span>
+            {voice.compared.length < 2
+              ? "not enough speech to compare answers."
+              : voice.different.length || voice.second_voice.length
+                ? [
+                    voice.different.length && `${questions(voice.different)} sounded different from the other answers`,
+                    voice.second_voice.length && `another voice was heard in ${questions(voice.second_voice)}`,
+                  ]
+                    .filter(Boolean)
+                    .join("; ") + ". Please listen before deciding."
+                : `${voice.compared.length} answers compared, no change of speaker found.`}
+            {voice.compared.length >= 2 && voice.too_short.length > 0 && ` Too short to compare: ${questions(voice.too_short)}.`}
+          </p>
+          <p>
+            <span className="font-medium text-[var(--text-primary)]">Photos: </span>
+            {photos.requested === 0
+              ? "none were requested (the viva was short, or the camera was not working)."
+              : `${photos.received} of ${photos.requested} requested photos arrived; ${
+                  photos.problems ? `${photos.problems} need a look.` : photos.received ? "no problem found." : "nothing to compare."
+                }`}
+          </p>
+          {reference && <Snapshot sessionId={sessionId} eventId={reference.id} label="View a photo of the person who took this viva" />}
+          <p className="text-[11px] text-[var(--text-muted)]">
+            This shows whether the person changed during the viva, not who they are. Compare the photo with the student yourself.
+            A cold, a new microphone, noise or poor light can look like a change.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** Advisory proctoring summary and timeline for one viva (teacher view). */
 export default function ProctoringPanel({ session }: { session: VivaSession }) {
@@ -112,7 +183,7 @@ export default function ProctoringPanel({ session }: { session: VivaSession }) {
   }, [session.id]);
 
   const started = report?.events.find((e) => e.kind === "started");
-  const events = report?.events.filter((e) => e.kind !== "started") ?? [];
+  const events = report?.events.filter((e) => e.kind !== "started" && (e.kind !== "photo_check" || photoProblem(e))) ?? [];
 
   return (
     <section className={`${card} p-5 sm:p-6 space-y-4`} aria-labelledby="proctoring-heading">
@@ -128,6 +199,7 @@ export default function ProctoringPanel({ session }: { session: VivaSession }) {
             proctoring_concern: report?.concern ?? session.proctoring_concern,
             proctoring_coverage: report?.coverage ?? session.proctoring_coverage,
             proctoring_coverage_level: report?.coverage_level ?? session.proctoring_coverage_level,
+            identity_checks: report?.identity_checks ?? session.identity_checks,
           }}
         />
       </div>
@@ -174,6 +246,10 @@ export default function ProctoringPanel({ session }: { session: VivaSession }) {
             <p className="text-sm text-emerald-600 dark:text-emerald-400">Nothing was flagged during this viva.</p>
           )}
 
+          {report.identity_checks && (
+            <IdentitySection checks={report.identity_checks} sessionId={session.id} events={report.events} />
+          )}
+
           {events.length > 0 && (
             <ol className="divide-y divide-[var(--border-default)] rounded-xl border border-[var(--border-default)] bg-[var(--bg-card-subtle)]">
               {events.map((e) => (
@@ -188,7 +264,7 @@ export default function ProctoringPanel({ session }: { session: VivaSession }) {
                           {e.turn_number ? `Q${e.turn_number}` : "Before Q1"}
                         </span>
                       )}
-                      {LABELS[e.kind] ?? e.kind}
+                      {(e.kind === "photo_check" ? photoProblem(e) : LABELS[e.kind]) ?? e.kind}
                       {describe(e) && <span className="text-[var(--text-muted)]"> ({describe(e)})</span>}
                     </div>
                     {e.has_snapshot && <Snapshot sessionId={session.id} eventId={e.id} />}

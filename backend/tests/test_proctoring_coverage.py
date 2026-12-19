@@ -321,11 +321,18 @@ async def test_events_are_placed_on_the_server_clock_and_against_the_open_questi
     ]
     resp = await client.post(_events_url(session), json={"events": events}, headers=_auth(student_user))
     assert resp.json() == {"accepted": 3}
-    report = (await client.get(_events_url(session, ""), headers=_auth(teacher_user))).json()
+    url, auth = _events_url(session, ""), _auth(teacher_user)
+    report = (await client.get(url, headers=auth)).json()
     placed = {e["kind"]: e["turn_number"] for e in report["events"]}
     assert placed == {"fullscreen_exit": None, "window_blur": 1, "copy_paste": 2}
     assert [e["kind"] for e in report["events"]] == ["fullscreen_exit", "window_blur", "copy_paste"]
     assert report["window_started_at"] is not None and report["mode"] == "advisory"
+
+    # Read back from the database, every time still says it is UTC (a browser reads a bare one as local time)
+    db_session.expire_all()
+    report = (await client.get(url, headers=auth)).json()
+    times = [report["window_started_at"], *(e["occurred_at"] for e in report["events"])]
+    assert all(datetime.fromisoformat(t).tzinfo for t in times)
 
 
 async def test_csv_export_carries_the_coverage(

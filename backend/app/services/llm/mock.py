@@ -11,7 +11,9 @@ class MockLLMProvider(BaseLLMProvider):
     async def generate_text(self, prompt: str, system: Optional[str] = None) -> str:
         return "This is a deterministic mock LLM text response."
 
-    async def generate_json(self, prompt: str, system: Optional[str] = None) -> Dict[str, Any]:
+    async def generate_json(
+        self, prompt: str, system: Optional[str] = None, schema: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         # Branch based on prompt keywords to return appropriate structured schema
         if "question_type" in prompt.lower() or "formulate one clear" in prompt.lower():
             return {

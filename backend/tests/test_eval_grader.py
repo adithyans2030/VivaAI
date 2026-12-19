@@ -92,8 +92,8 @@ def test_summary_metrics():
     assert 0 < s["ordering"] < 1
 
 
-def test_run_against_the_mock_provider(items):
-    args = argparse.Namespace(
+def _args(**changes):
+    values = dict(
         label="test",
         prompt_version="v3",
         prompt_file=None,
@@ -102,10 +102,31 @@ def test_run_against_the_mock_provider(items):
         seed=None,
         think=None,
         samples=1,
+        schema=False,
         repeats=1,
         timeout=30.0,
     )
-    subset = [i for i in items if i["qid"] == "Q01"][:2]
-    run = asyncio.run(eval_grader.run_model("mock", subset, args))
+    return argparse.Namespace(**{**values, **changes})
+
+
+def test_run_resumes_and_uses_edited_reference_scores(items, tmp_path, monkeypatch):
+    monkeypatch.setattr(eval_grader, "RESULTS", tmp_path)
+    subset = [dict(i) for i in items if i["qid"] == "Q01"][:2]
+
+    asyncio.run(eval_grader.run_model("mock", subset[:1], _args()))  # interrupted after one answer
+    graded = []
+    original = eval_grader.grade_item
+
+    async def counting(grader, recorder, item, samples):
+        graded.append(item["id"])
+        return await original(grader, recorder, item, samples)
+
+    monkeypatch.setattr(eval_grader, "grade_item", counting)
+    subset[0]["target"] = 1.0  # the teacher changed this reference score
+    run = asyncio.run(eval_grader.run_model("mock", subset, _args()))
+    assert graded == [subset[1]["id"]]
     assert run["summary"]["answers"] == 2
-    assert all("score" in r or r["failed"] for r in run["records"])
+    assert run["records"][0]["target"] == 1.0
+
+    with pytest.raises(SystemExit):  # same label, different settings: never mixed
+        asyncio.run(eval_grader.run_model("mock", subset, _args(temperature=0.0)))

@@ -33,7 +33,8 @@ export type WSServerEventType =
   | "feedback"
   | "session_complete"
   | "error"
-  | "pong";
+  | "pong"
+  | "photo_request";
 
 export interface WordTimestamp {
   word: string;
@@ -97,6 +98,8 @@ export interface WSEventHandlers {
   onTranscript?: (text: string, words: WordTimestamp[]) => void;
   onFeedback?: (feedback: FeedbackPayload) => void;
   onSessionComplete?: (summary: SessionCompletePayload) => void;
+  /** The server wants a camera photo now; answer over HTTP within `reply_within_s`. */
+  onPhotoRequest?: (request: { id: string; reply_within_s: number }) => void;
   onError?: (error: { code: string; message: string }) => void;
   onOpen?: () => void;
   onClose?: () => void;
@@ -184,6 +187,9 @@ export class VivaWebSocketClient {
               break;
             case "error":
               this.handlers.onError?.(payload);
+              break;
+            case "photo_request":
+              this.handlers.onPhotoRequest?.(payload);
               break;
             case "pong":
               break;

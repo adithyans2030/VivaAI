@@ -21,6 +21,7 @@ from app.schemas.session import (
     SessionResponse,
 )
 from app.services import auth_state
+from app.services.identity_checks import record_agreement
 from app.services.lti import LtiError, get_launch
 from app.services.student_view import for_student
 
@@ -84,8 +85,8 @@ async def update_session_consent(
     db: Annotated[AsyncSession, Depends(get_db)],
     student: Annotated[User, Depends(get_current_user)],
 ) -> VivaSession:
-    """Record student's explicit consent to audio recording for the viva session."""
-    stmt = select(VivaSession).where(VivaSession.id == session_id)
+    """Record the student's consent to recording and, where the subject asks, to the voice and photo checks."""
+    stmt = select(VivaSession).where(VivaSession.id == session_id).options(selectinload(VivaSession.subject))
     session = (await db.execute(stmt)).scalar_one_or_none()
     if not session:
         raise HTTPException(
@@ -100,6 +101,8 @@ async def update_session_consent(
         )
 
     session.recording_consent = consent_in.recording_consent
+    if session.status == SessionStatus.CREATED:  # settled before the viva starts, then fixed
+        record_agreement(session, session.subject, consent_in.recording_consent and consent_in.identity_checks_consent)
     await db.flush()
     await db.refresh(session)
     return session

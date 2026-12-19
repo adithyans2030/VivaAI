@@ -79,6 +79,11 @@ async def test_temperature_reaches_every_provider() -> None:
     seen: List[Dict[str, Any]] = []
     await OllamaProvider(transport=_capture(seen, {"response": "{}"}), temperature=0.9).generate_json("q")
     assert seen[-1]["options"] == {"temperature": 0.9}
+    assert seen[-1]["format"] == "json" and seen[-1]["think"] is False
+
+    schema = {"type": "object"}
+    await OllamaProvider(transport=_capture(seen, {"response": "{}"})).generate_json("q", schema=schema)
+    assert seen[-1]["format"] == schema
 
     gemini_reply = {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
     await GeminiProvider(api_key="k", transport=_capture(seen, gemini_reply), temperature=0.2).generate_json("q")
@@ -129,7 +134,9 @@ class ScriptedLLM(MockLLMProvider):
         self.replies = list(replies)
         self.prompts: List[str] = []
 
-    async def generate_json(self, prompt: str, system: Optional[str] = None) -> Dict[str, Any]:
+    async def generate_json(
+        self, prompt: str, system: Optional[str] = None, schema: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         self.prompts.append(prompt)
         if not self.replies:
             raise RuntimeError("model offline")

@@ -46,7 +46,9 @@ class GrokProvider(BaseLLMProvider):
         data = await self._post_json(f"{self.base_url}/chat/completions", self._payload(prompt, system), headers)
         return str(data["choices"][0]["message"]["content"]).strip()
 
-    async def generate_json(self, prompt: str, system: Optional[str] = None) -> Dict[str, Any]:
+    async def generate_json(
+        self, prompt: str, system: Optional[str] = None, schema: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         headers = self._headers()
         payload = self._payload(prompt, system, response_format={"type": "json_object"})
         data = await self._post_json(f"{self.base_url}/chat/completions", payload, headers)

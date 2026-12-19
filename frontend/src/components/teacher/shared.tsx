@@ -33,7 +33,7 @@ export function FlagBadge({ session }: { session: Pick<VivaSession, "status" | "
 }
 
 type ProctorBadgeSession = Pick<VivaSession, "status" | "proctoring_started_at" | "proctoring_concern"> &
-  Partial<Pick<VivaSession, "proctoring_mode" | "proctoring_coverage" | "proctoring_coverage_level">>;
+  Partial<Pick<VivaSession, "proctoring_mode" | "proctoring_coverage" | "proctoring_coverage_level" | "identity_checks">>;
 
 /**
  * Advisory proctoring summary: what was seen (concern) and, when proctoring didn't run for most of the
@@ -55,6 +55,13 @@ export function ProctorBadge({ session }: { session: ProctorBadgeSession }) {
         Covered {Math.round(session.proctoring_coverage * 100)}%
       </span>
     ) : null;
+  // Refusing is the student's right, so this is a neutral note and never puts the viva in the review list.
+  const noIdentityChecks =
+    isFinished(session) && session.identity_checks?.status === "declined" ? (
+      <span className={`${pill} ${tone.neutral}`} title="The student did not agree to the voice and photo checks">
+        No voice/photo check
+      </span>
+    ) : null;
   const map: Record<string, [string, keyof typeof tone]> = {
     none: ["Proctoring OK", "good"],
     low: ["Proctoring: minor", "neutral"],
@@ -66,6 +73,7 @@ export function ProctorBadge({ session }: { session: ProctorBadgeSession }) {
     <span className="inline-flex flex-wrap gap-1">
       <span className={`${pill} ${tone[t]}`}>{label}</span>
       {coverage}
+      {noIdentityChecks}
     </span>
   );
 }

@@ -17,6 +17,8 @@ class SessionCreate(BaseModel):
 
 class ConsentUpdate(BaseModel):
     recording_consent: bool = Field(..., description="Student consent to record audio for viva")
+    # Asked for separately from recording: comparing voices and faces is processing biometric data.
+    identity_checks_consent: bool = Field(False, description="Student agrees to the voice and photo checks")
 
 
 class SessionResponse(BaseModel):
@@ -38,6 +40,8 @@ class SessionResponse(BaseModel):
     proctoring_mode: Optional[str] = None
     # Share of the viva during which proctoring was confirmed running (teacher-only)
     proctoring_coverage: Optional[float] = None
+    # Voice and photo checks (teacher-only): status and similarity figures; None when the subject has them off
+    identity_checks: Optional[Dict[str, Any]] = None
     # Moodle gradebook sync (None when the viva was not started from Moodle)
     lti_resource_link_id: Optional[str] = None
     lti_grade_synced_at: Optional[datetime] = None

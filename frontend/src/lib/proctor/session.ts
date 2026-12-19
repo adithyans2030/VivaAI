@@ -7,6 +7,9 @@
  * (camera, face detector, tab visible, frames analysed). The server measures coverage from these, so
  * proctoring that stops or is blocked shows up for the teacher instead of looking like a clean viva.
  *
+ * Where the subject uses voice and photo checks and the student agreed to them, the server also asks for
+ * a photo at random moments (answerPhotoRequest) and compares the photos after the viva.
+ *
  * Nothing here ends the viva. The student gets a calm warning; the teacher gets the events. In a subject
  * set to required proctoring the server holds back the next question until heartbeats show it working.
  */
@@ -53,6 +56,10 @@ const BLUR_MIN_MS = 2000;
 const COPY_GAP_MS = 5000;
 const KEEPALIVE_BYTES = 60_000; // browsers cap keepalive bodies at 64 KB
 const HEARTBEAT_EVERY_MS = 15_000; // the server expects one at least every 40 s
+
+const PHOTO_WIDTH = 640;
+const PHOTO_MAX_B64 = 260_000; // the server accepts JPEGs up to 200 KB
+const PHOTO_RETRY_MS = 2000;
 
 const newRunId = () =>
   globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -115,16 +122,41 @@ export class ProctorSession {
 
   private snapshot(kind: string): string | undefined {
     const last = this.lastSnapshotAt.get(kind) ?? -Infinity;
-    if (this.snapshots >= MAX_SNAPSHOTS || performance.now() - last < SNAPSHOT_GAP_MS || !this.video.videoWidth) return undefined;
-    const canvas = document.createElement("canvas");
-    canvas.width = 320;
-    canvas.height = Math.round((320 * this.video.videoHeight) / this.video.videoWidth) || 240;
-    canvas.getContext("2d")?.drawImage(this.video, 0, 0, canvas.width, canvas.height);
-    const data = canvas.toDataURL("image/jpeg", 0.7).split(",")[1];
+    if (this.snapshots >= MAX_SNAPSHOTS || performance.now() - last < SNAPSHOT_GAP_MS) return undefined;
+    const data = this.capture(320, 0.7);
     if (!data) return undefined;
     this.snapshots++;
     this.lastSnapshotAt.set(kind, performance.now());
     return data;
+  }
+
+  /** The camera picture as JPEG base64, or undefined when there is none. */
+  private capture(width: number, quality: number): string | undefined {
+    if (!this.video.videoWidth) return undefined;
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = Math.round((width * this.video.videoHeight) / this.video.videoWidth);
+    canvas.getContext("2d")?.drawImage(this.video, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", quality).split(",")[1] || undefined;
+  }
+
+  /** The server asked for a photo. One retry for a network hiccup; after that it counts as not answered. */
+  async answerPhotoRequest(requestId: string): Promise<void> {
+    if (this.stopped || this.status.camera !== "on") return;
+    const width = Math.min(PHOTO_WIDTH, this.video.videoWidth);
+    let image = this.capture(width, 0.8);
+    if (image && image.length > PHOTO_MAX_B64) image = this.capture(width, 0.5);
+    if (!image) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await api.sendProctorPhoto(this.opts.sessionId, requestId, image);
+        return;
+      } catch (err) {
+        // Refused (too late, or the viva has ended): sending it again won't help.
+        if (err instanceof ApiError && err.status >= 400 && err.status < 500 && err.status !== 429) return;
+        await new Promise((resolve) => setTimeout(resolve, PHOTO_RETRY_MS));
+      }
+    }
   }
 
   /** Camera on, face detector running and the viva tab in front: what required mode waits for. */

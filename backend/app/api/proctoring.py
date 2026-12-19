@@ -30,8 +30,10 @@ from app.schemas.proctoring import (
     ProctorEventBatch,
     ProctorEventOut,
     ProctoringReport,
+    ProctorPhoto,
 )
-from app.services.proctoring import SNAPSHOT_KINDS, severity_for
+from app.services.identity_checks import is_awaited, status_of
+from app.services.proctoring import SERVER_KINDS, SNAPSHOT_KINDS, severity_for
 from app.services.proctoring_monitor import (
     coverage_level,
     face_visible_share,
@@ -111,13 +113,17 @@ async def record_proctor_events(
         (
             await db.execute(
                 select(ProctorEvent.kind, func.count(ProctorEvent.id))
-                .where(ProctorEvent.session_id == session_id)
+                .where(ProctorEvent.session_id == session_id, ProctorEvent.kind.not_in(SERVER_KINDS))
                 .group_by(ProctorEvent.kind)
             )
         ).all()
     )
     with_snapshot = (
-        await db.execute(select(func.count(ProctorEvent.snapshot_path)).where(ProctorEvent.session_id == session_id))
+        await db.execute(
+            select(func.count(ProctorEvent.snapshot_path)).where(
+                ProctorEvent.session_id == session_id, ProctorEvent.kind.not_in(SERVER_KINDS)
+            )
+        )
     ).scalar_one()
     stored = sum(by_kind.values())
     snapshot_room = max(0, MAX_SNAPSHOTS_PER_SESSION - with_snapshot)
@@ -166,6 +172,38 @@ async def record_proctor_events(
     return ProctorBatchResult(accepted=accepted)
 
 
+@router.post("/{session_id}/proctoring/photos/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def answer_photo_request(
+    session_id: str,
+    request_id: str,
+    photo: ProctorPhoto,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current_user: Annotated[User, Depends(get_current_user)],
+) -> None:
+    """The camera picture the server asked for over the WebSocket. One answer per request, within seconds."""
+    now = datetime.now(timezone.utc)
+    session = await _load_session(db, session_id)
+    if current_user.role != UserRole.STUDENT or session.student_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Only the student taking this viva can send photos"
+        )
+    event = (
+        await db.execute(
+            select(ProctorEvent).where(ProctorEvent.id == request_id, ProctorEvent.session_id == session_id)
+        )
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No such photo request")
+    if status_of(session) != "on" or not is_awaited(event, now):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="This photo is no longer needed")
+    image = _decode_snapshot(photo.image_b64)
+    relative = f"{session_id}/{event.id}.jpg"
+    await asyncio.to_thread(_write_file, settings.PROCTORING_STORAGE_PATH / relative, image)
+    event.snapshot_path = relative
+    event.detail = {"status": "received"}
+    await db.flush()
+
+
 async def _teacher_session(db: AsyncSession, user: User, session_id: str) -> VivaSession:
     session = await _load_session(db, session_id)
     if user.role == UserRole.STUDENT:
@@ -205,6 +243,7 @@ async def get_proctoring_report(
             session.proctoring_mode, session.proctoring_started_at, session.proctoring_coverage
         ),
         face_visible=face_visible_share(session),
+        identity_checks=session.identity_checks,
         reasons=session.proctoring_reasons or [],
         events=[
             ProctorEventOut.model_validate(e).model_copy(update={"has_snapshot": bool(e.snapshot_path)}) for e in events

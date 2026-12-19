@@ -21,6 +21,7 @@ ServerEventType = Literal[
     "session_complete",
     "error",
     "pong",
+    "photo_request",
 ]
 
 

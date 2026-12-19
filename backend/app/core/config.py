@@ -54,6 +54,8 @@ class Settings(BaseSettings):
     AUDIO_STORAGE_PATH: Path = Path("./data/audio")
     # Proctoring snapshots (taken only at flagged moments); deleted with the audio after AUDIO_RETENTION_DAYS.
     PROCTORING_STORAGE_PATH: Path = Path("./data/proctoring")
+    # Networks for the voice and photo checks; filled by app.scripts.download_identity_models.
+    IDENTITY_MODELS_PATH: Path = Path("./data/models")
     DOCUMENT_STORAGE_PATH: Path = Path("./data/documents")
     CHROMA_PERSIST_PATH: Path = Path("./data/chromadb")
 

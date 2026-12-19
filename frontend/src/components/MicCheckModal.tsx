@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Mic, ShieldCheck, Check, AlertCircle, Volume2 } from "lucide-react";
+import { Mic, ScanFace, ShieldCheck, Check, AlertCircle, Volume2 } from "lucide-react";
 import Button from "@/components/ui/Button";
 import CameraCheck, { type CameraCheckResult } from "@/components/student/CameraCheck";
 import type { WebkitWindow } from "@/lib/audio-recorder";
@@ -7,11 +7,14 @@ import type { ProctoringMode } from "@/lib/api";
 
 interface MicCheckModalProps {
   isOpen: boolean;
-  onConsentAndProceed: () => void;
+  /** `identityChecks`: whether the student agreed to the voice and photo checks. */
+  onConsentAndProceed: (identityChecks: boolean) => void;
   onCancel: () => void;
   subjectName: string;
   /** The subject's proctoring mode; "off" skips the camera check and the proctoring rules. */
   proctoringMode?: ProctoringMode;
+  /** The subject uses voice and photo checks, so the student is asked whether they agree to them. */
+  identityChecks?: boolean;
 }
 
 export default function MicCheckModal({
@@ -20,8 +23,11 @@ export default function MicCheckModal({
   onCancel,
   subjectName,
   proctoringMode = "advisory",
+  identityChecks = false,
 }: MicCheckModalProps) {
   const proctored = proctoringMode !== "off";
+  const asksIdentityChecks = proctored && identityChecks;
+  const [identityAgreed, setIdentityAgreed] = useState(false);
   const [micGranted, setMicGranted] = useState(false);
   const [micVolume, setMicVolume] = useState(0); // 0 to 100
   const [consentChecked, setConsentChecked] = useState(false);
@@ -157,8 +163,9 @@ export default function MicCheckModal({
             <li>Be alone, face the screen, and keep phones and notes away.</li>
             <li>The viva runs in full screen. Stay on this tab until it ends.</li>
             <li>
-              Your camera stays on. Face checks run on your own device; no video is uploaded. A photo is saved only at a
-              moment that gets flagged.
+              Your camera stays on. Face checks run on your own device; no video is uploaded. {asksIdentityChecks
+                ? "Photos are saved at moments that get flagged and, if you agree below, at a few random moments."
+                : "A photo is saved only at a moment that gets flagged."}
             </li>
             <li>
               You&rsquo;ll see a reminder if something looks off. Your teacher reviews the notes; nothing ends your viva
@@ -178,7 +185,7 @@ export default function MicCheckModal({
           )}
           <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
             {proctored
-              ? "Your answers are recorded and transcribed for grading. Recordings, flagged photos and proctoring notes are seen only by your course teachers and deleted on the university\u2019s retention schedule."
+              ? "Your answers are recorded and transcribed for grading. Recordings, photos and proctoring notes are seen only by your course teachers and deleted on the university\u2019s retention schedule."
               : "Your answers are recorded and transcribed for grading. Recordings are seen only by your course teachers and deleted on the university\u2019s retention schedule."}
           </p>
           <label className="flex items-center gap-3 cursor-pointer pt-1 group">
@@ -196,6 +203,38 @@ export default function MicCheckModal({
           </label>
         </div>
 
+        {/* Asked for separately: comparing voices and faces uses biometric data, so it must be a free choice */}
+        {asksIdentityChecks && (
+          <div className="bg-[var(--bg-card-subtle)] rounded-2xl p-4 border border-[var(--border-default)] space-y-3">
+            <div className="flex items-center gap-2 text-[var(--text-primary)] font-medium text-xs">
+              <ScanFace className="w-4 h-4 text-[var(--accent-primary)]" />
+              Voice and photo checks (your choice)
+            </div>
+            <ul className="text-xs text-[var(--text-secondary)] leading-relaxed space-y-1 list-disc pl-4">
+              <li>
+                During the viva, your camera takes a few photos at random moments. Afterwards, a computer compares them with each
+                other, and your recorded answers with each other, to check that the same person took the whole viva.
+              </li>
+              <li>
+                No voiceprint or faceprint is stored. Photos that were fine are deleted straight after the check, except one. Your
+                teacher sees the results and decides what they mean.
+              </li>
+              <li>You can take the viva without agreeing. Your teacher will see that these checks did not run.</li>
+            </ul>
+            <label className="flex items-center gap-3 cursor-pointer pt-1 group">
+              <input
+                type="checkbox"
+                checked={identityAgreed}
+                onChange={(e) => setIdentityAgreed(e.target.checked)}
+                className="w-4 h-4 rounded border-[var(--border-default)] text-[var(--accent-primary)] focus:ring-[var(--border-focus)] bg-[var(--bg-card)] cursor-pointer"
+              />
+              <span className="text-xs font-medium text-[var(--text-secondary)] group-hover:text-[var(--text-primary)] transition-colors">
+                I agree to the voice and photo checks. (Optional)
+              </span>
+            </label>
+          </div>
+        )}
+
         {/* Actions */}
         <div className="flex items-center justify-end gap-3 pt-2">
           <Button
@@ -212,7 +251,7 @@ export default function MicCheckModal({
             variant="primary"
             size="md"
             disabled={!micGranted || !consentChecked || (proctored && cameraResult !== "ready")}
-            onClick={onConsentAndProceed}
+            onClick={() => onConsentAndProceed(asksIdentityChecks && identityAgreed)}
           >
             <Check className="w-4 h-4" />
             <span>Enter Examination Room</span>

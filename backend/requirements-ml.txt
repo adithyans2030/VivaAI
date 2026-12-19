@@ -26,3 +26,8 @@ librosa>=0.10.1
 soundfile>=0.12.1
 scipy>=1.13.0
 praat-parselmouth>=0.4.3
+
+# Voice and photo checks (proctoring): CPU inference for the speaker and face networks. The network
+# files are separate: python -m app.scripts.download_identity_models
+onnxruntime>=1.18
+opencv-python-headless>=4.10

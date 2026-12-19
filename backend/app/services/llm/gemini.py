@@ -63,7 +63,9 @@ class GeminiProvider(BaseLLMProvider):
             raise RuntimeError("Gemini returned no candidate text (possibly blocked by safety filters)")
         return text
 
-    async def generate_json(self, prompt: str, system: Optional[str] = None) -> Dict[str, Any]:
+    async def generate_json(
+        self, prompt: str, system: Optional[str] = None, schema: Optional[Dict[str, Any]] = None
+    ) -> Dict[str, Any]:
         headers = self._headers()
         data = await self._post_json(
             f"{self.base_url}/{self.model}:generateContent", self._payload(prompt, system, json_mode=True), headers

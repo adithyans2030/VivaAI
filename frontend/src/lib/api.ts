@@ -49,6 +49,8 @@ export interface Subject {
   document_count?: number;
   /** off: no proctoring. advisory (default): recorded for the teacher. required (opt-in): each new question waits for it. */
   proctoring_mode: ProctoringMode;
+  /** Opt-in: after each viva, compare its voices and random photos with each other (the student must also agree). */
+  identity_checks: boolean;
   /** School / discipline: sets how the examiner puts its questions (e.g. IRAC fact patterns for Law). */
   school: School;
   /** Programme, e.g. "BA LLB"; may be empty. */
@@ -179,6 +181,8 @@ export interface VivaSession {
   proctoring_coverage?: number | null;
   /** full | partial | none, from the server's thresholds; null when not applicable. */
   proctoring_coverage_level?: CoverageLevel | null;
+  /** Voice and photo checks (teacher-only; null when the subject had them off). */
+  identity_checks?: IdentityChecks | null;
   /** Set when the viva was started from a Moodle activity; its score goes to that activity's gradebook. */
   lti_resource_link_id?: string | null;
   lti_grade_synced_at?: string | null;
@@ -193,6 +197,29 @@ export interface VivaSession {
 
 export type ProctorConcern = "none" | "low" | "medium" | "high";
 export type CoverageLevel = "full" | "partial" | "none";
+
+/** Voice and photo checks of one viva. The figures are there once status is "done". */
+export interface IdentityChecks {
+  /** declined: the student did not agree. unavailable: the server isn't set up. pending: comparing now. */
+  status: "declined" | "unavailable" | "on" | "pending" | "done" | "failed";
+  voice?: {
+    /** Question numbers. */
+    compared: number[];
+    too_short: number[];
+    different: number[];
+    second_voice: number[];
+    similarity: Record<string, number>;
+  };
+  photos?: {
+    requested: number;
+    received: number;
+    /** Photos with one clear face, compared with the other photos. */
+    compared: number;
+    problems: number;
+    reference_event_id: string | null;
+  };
+}
+
 export type ProctorKind =
   | "started"
   | "camera_unavailable"
@@ -204,8 +231,13 @@ export type ProctorKind =
   | "fullscreen_exit"
   | "copy_paste"
   | "extended_display"
-  /** Recorded by the server, never sent by the browser: a stretch with no working proctoring. */
-  | "unmonitored";
+  // Recorded by the server, never sent by the browser:
+  /** A stretch with no working proctoring. */
+  | "unmonitored"
+  /** A camera photo the server asked for at a random moment. */
+  | "photo_check"
+  | "voice_change"
+  | "second_voice";
 
 /** What the student's browser reports. Snapshots are JPEG base64 without the data: prefix. */
 export interface ProctorEventIn {
@@ -241,6 +273,7 @@ export interface ProctoringReport {
   coverage_level: CoverageLevel | null;
   /** Share of analysed frames that showed exactly one face (null until enough frames). */
   face_visible: number | null;
+  identity_checks: IdentityChecks | null;
   reasons: string[];
   events: ProctorEvent[];
   disclaimer: string;
@@ -474,6 +507,7 @@ class ApiClient {
     course_outcomes?: CourseOutcome[];
     units?: SyllabusUnit[];
     proctoring_mode?: ProctoringMode;
+    identity_checks?: boolean;
   }): Promise<Subject> {
     return this.request<Subject>("/subjects", {
       method: "POST",
@@ -483,7 +517,7 @@ class ApiClient {
 
   async updateSubject(
     id: string,
-    data: Partial<Pick<Subject, "name" | "code" | "description" | "school" | "program" | "bloom_min" | "bloom_max" | "course_outcomes" | "units" | "proctoring_mode">>,
+    data: Partial<Pick<Subject, "name" | "code" | "description" | "school" | "program" | "bloom_min" | "bloom_max" | "course_outcomes" | "units" | "proctoring_mode" | "identity_checks">>,
   ): Promise<Subject> {
     return this.request<Subject>(`/subjects/${id}`, {
       method: "PUT",
@@ -549,10 +583,18 @@ class ApiClient {
     return this.request<GradeSyncResult>(`/lti/sessions/${sessionId}/grade`, { method: "POST" });
   }
 
-  async recordConsent(sessionId: string, consent: boolean): Promise<VivaSession> {
+  async recordConsent(sessionId: string, consent: boolean, identityChecks = false): Promise<VivaSession> {
     return this.request<VivaSession>(`/sessions/${sessionId}/consent`, {
       method: "POST",
-      body: JSON.stringify({ recording_consent: consent }),
+      body: JSON.stringify({ recording_consent: consent, identity_checks_consent: identityChecks }),
+    });
+  }
+
+  /** Answer a `photo_request`: JPEG base64 without the data: prefix, under 200 KB. */
+  async sendProctorPhoto(sessionId: string, requestId: string, imageB64: string): Promise<void> {
+    await this.request<void>(`/sessions/${sessionId}/proctoring/photos/${requestId}`, {
+      method: "POST",
+      body: JSON.stringify({ image_b64: imageB64 }),
     });
   }
 

@@ -51,3 +51,7 @@ data/
 .idea/
 *.swp
 *.swo
+*.db.bak*
+
+# Personal daily work logs
+daily-reports/

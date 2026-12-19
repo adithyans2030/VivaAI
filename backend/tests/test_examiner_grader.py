@@ -4,7 +4,7 @@ import pytest
 
 from app.schemas.turn import GraderResult
 from app.services.examiner import ExaminerService, GeneratedQuestion
-from app.services.grader import GraderService
+from app.services.grader import GRADING_SCHEMA, GraderService
 from app.services.llm.mock import MockLLMProvider
 
 
@@ -113,7 +113,7 @@ async def test_grader_json_repair_and_failure():
     """Verify repair prompt is attempted on JSON error; if repair fails, grading_status='failed' with score None."""
 
     class FailingLLMProvider:
-        async def generate_json(self, prompt: str):
+        async def generate_json(self, prompt: str, system=None, schema=None):
             raise ValueError("Invalid JSON response from LLM")
 
     failing_grader = GraderService(prompt_version="v1", llm_provider=FailingLLMProvider())
@@ -126,3 +126,32 @@ async def test_grader_json_repair_and_failure():
     assert result.grading_status == "failed"
     assert result.score_0_10 is None
     assert "teacher review required" in result.feedback.lower()
+
+
+@pytest.mark.asyncio
+async def test_grader_holds_the_model_to_the_schema_and_names_missing_points():
+    """The compact reply numbers the key points; the missing ones are named for the teacher's report."""
+    seen = {}
+
+    class CompactLLM:
+        async def generate_json(self, prompt, system=None, schema=None):
+            seen["prompt"], seen["schema"] = prompt, schema
+            return {
+                "key_points": [{"n": 1, "covered": "yes"}, {"n": 2, "covered": "partly"}, {"n": 3, "covered": "no"}],
+                "incorrect_claims": [],
+                "rubric": {"correctness": 8, "completeness": 9, "clarity": 8, "depth": 5},
+                "feedback": "Say why weights must not be negative.",
+                "followup_needed": False,
+                "followup_type": "none",
+            }
+
+    result = await GraderService(llm_provider=CompactLLM()).grade_answer(
+        subject_name="Algorithms",
+        question_text="Explain Dijkstra's algorithm.",
+        student_answer="It uses a priority queue and keeps picking the closest node.",
+        expected_key_points=["Priority queue", "Greedy choice", "Non-negative weights"],
+    )
+    assert seen["schema"] is GRADING_SCHEMA
+    assert "{{" not in seen["prompt"]
+    assert result.rubric.completeness == 5.0  # from the checklist (1 + 0.5 + 0 of 3), not the model's 9
+    assert result.rubric.missing_points == ["Non-negative weights"]

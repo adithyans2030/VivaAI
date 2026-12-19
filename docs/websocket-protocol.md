@@ -144,6 +144,12 @@ The full report with the authenticity analysis is stored on the session for teac
 | `PROCTORING_REQUIRED` | Required proctoring: the next question waits until the camera and face check are reporting. Not a failure; the client retries `ready` once they work |
 | `WS_ERROR` | Unexpected server error; message is generic, details are logged server-side. Reconnect to resume. |
 
+### `photo_request`
+`{"id", "reply_within_s"}`. Only where the subject uses voice and photo checks and the student agreed. Sent
+at random moments, also while an answer is being graded. The client answers with one camera photo over HTTP
+(`POST /sessions/{id}/proctoring/photos/{id}`), because this socket may be busy grading. A photo that
+doesn't arrive within `reply_within_s` (plus 10 s of grace) is recorded as unanswered.
+
 ### `pong`
 `{"timestamp": <unix seconds>}`
 

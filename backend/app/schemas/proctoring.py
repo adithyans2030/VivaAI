@@ -1,9 +1,9 @@
 """Proctoring event schemas."""
 
-from datetime import datetime
-from typing import Dict, List, Optional, Union
+from datetime import datetime, timezone
+from typing import Annotated, Any, Dict, List, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from app.services.proctoring import DISCLAIMER, ProctorKind
 
@@ -13,6 +13,10 @@ MAX_SNAPSHOT_BYTES = 200 * 1024
 MAX_SNAPSHOT_B64 = (MAX_SNAPSHOT_BYTES * 4) // 3 + 4
 
 DetailValue = Union[str, int, float, bool]
+
+
+# SQLite returns times without a timezone (they are UTC). Say so, or browsers read them as local time.
+UtcDatetime = Annotated[datetime, AfterValidator(lambda d: d if d.tzinfo else d.replace(tzinfo=timezone.utc))]
 
 
 class ProctorEventIn(BaseModel):
@@ -49,6 +53,12 @@ class ProctorHeartbeat(BaseModel):
     face_frames: int = Field(0, ge=0, le=100_000)
 
 
+class ProctorPhoto(BaseModel):
+    """The browser's answer to a photo_request."""
+
+    image_b64: str = Field(..., min_length=1, max_length=MAX_SNAPSHOT_B64, description="JPEG, base64, no data: prefix")
+
+
 class ProctorEventBatch(BaseModel):
     events: List[ProctorEventIn] = Field(..., min_length=1, max_length=25)
 
@@ -66,9 +76,9 @@ class ProctorEventOut(BaseModel):
     detail: Optional[Dict[str, DetailValue]] = None
     has_snapshot: bool = False
     # Server-estimated time and the question open at that moment (None for older events)
-    occurred_at: Optional[datetime] = None
+    occurred_at: Optional[UtcDatetime] = None
     turn_number: Optional[int] = None
-    created_at: datetime
+    created_at: UtcDatetime
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -76,14 +86,16 @@ class ProctorEventOut(BaseModel):
 class ProctoringReport(BaseModel):
     session_id: str
     mode: Optional[str] = None  # off | advisory | required; None for older vivas
-    started_at: Optional[datetime] = None
+    started_at: Optional[UtcDatetime] = None
     # When the first question was asked: event times in the timeline count from here
-    window_started_at: Optional[datetime] = None
+    window_started_at: Optional[UtcDatetime] = None
     concern: Optional[str] = None
     coverage: Optional[float] = None
     coverage_level: Optional[str] = None
     # Share of analysed camera frames that showed exactly one face (None until enough frames)
     face_visible: Optional[float] = None
+    # Voice and photo checks: {"status", "voice", "photos"}; None when the subject has them off
+    identity_checks: Optional[Dict[str, Any]] = None
     reasons: List[str] = []
     events: List[ProctorEventOut] = []
     is_advisory: bool = True

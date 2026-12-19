@@ -20,6 +20,9 @@ const PROCTORING_OPTIONS: { value: ProctoringMode; label: string; hint: string }
   },
   { value: "off", label: "Proctoring: off", hint: "No camera, no checks. For practice vivas." },
 ];
+const IDENTITY_HINT =
+  "After each viva, its answers and a few random camera photos are compared with each other, to show whether the same person " +
+  "took the whole viva. This uses biometric data: each student is asked to agree, and may refuse. Check your institution allows it.";
 const proctoringHint = (mode: ProctoringMode) => PROCTORING_OPTIONS.find((o) => o.value === mode)?.hint ?? "";
 
 const LEVELS = [1, 2, 3, 4, 5, 6];
@@ -94,6 +97,7 @@ export default function SubjectsPage() {
   const [editingSyllabus, setEditingSyllabus] = useState<Subject | null>(null);
   const [proctoringMode, setProctoringMode] = useState<ProctoringMode>("advisory");
   const [savingModeFor, setSavingModeFor] = useState<string | null>(null);
+  const [identityChecks, setIdentityChecks] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -128,6 +132,7 @@ export default function SubjectsPage() {
         bloom_min: bloomMin,
         bloom_max: bloomMax,
         proctoring_mode: proctoringMode,
+        identity_checks: identityChecks && proctoringMode !== "off",
       });
       setSubjects((prev) => [...prev, created]);
       setName("");
@@ -138,6 +143,7 @@ export default function SubjectsPage() {
       setBloomMin(1);
       setBloomMax(6);
       setProctoringMode("advisory");
+      setIdentityChecks(false);
       setShowForm(false);
     } catch (err) {
       setError(`Could not create subject: ${errorText(err)}`);
@@ -172,11 +178,14 @@ export default function SubjectsPage() {
     }
   };
 
-  const handleModeChange = async (subjectId: string, next: ProctoringMode) => {
+  const handleProctoringChange = async (
+    subjectId: string,
+    change: Partial<Pick<Subject, "proctoring_mode" | "identity_checks">>,
+  ) => {
     setSavingModeFor(subjectId);
     setError(null);
     try {
-      const updated = await api.updateSubject(subjectId, { proctoring_mode: next });
+      const updated = await api.updateSubject(subjectId, change);
       setSubjects((prev) => prev.map((s) => (s.id === subjectId ? { ...s, ...updated } : s)));
     } catch (err) {
       setError(`Could not change proctoring: ${errorText(err)}`);
@@ -274,6 +283,20 @@ export default function SubjectsPage() {
             </select>
             <span className="block text-[11px] text-[var(--text-muted)]">{proctoringHint(proctoringMode)}</span>
           </label>
+          {proctoringMode !== "off" && (
+            <label className="flex items-start gap-2.5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={identityChecks}
+                onChange={(e) => setIdentityChecks(e.target.checked)}
+                className="mt-0.5 w-4 h-4 cursor-pointer accent-[var(--accent-primary)]"
+              />
+              <span>
+                <span className="block text-xs font-medium text-[var(--text-secondary)]">Voice and photo checks</span>
+                <span className="block text-[11px] text-[var(--text-muted)]">{IDENTITY_HINT}</span>
+              </span>
+            </label>
+          )}
           <div className="flex justify-end gap-2">
             {subjects.length > 0 && (
               <Button className="gap-1.5" type="button" variant="ghost" size="sm" onClick={() => setShowForm(false)}>
@@ -330,7 +353,7 @@ export default function SubjectsPage() {
                     aria-label={`Proctoring for ${s.name}`}
                     value={s.proctoring_mode ?? "advisory"}
                     disabled={savingModeFor === s.id}
-                    onChange={(e) => void handleModeChange(s.id, e.target.value as ProctoringMode)}
+                    onChange={(e) => void handleProctoringChange(s.id, { proctoring_mode: e.target.value as ProctoringMode })}
                     className={`${fieldClass} py-1 text-xs`}
                   >
                     {PROCTORING_OPTIONS.map((o) => (
@@ -340,6 +363,18 @@ export default function SubjectsPage() {
                     ))}
                   </select>
                 </label>
+                {s.proctoring_mode !== "off" && (
+                  <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer" title={IDENTITY_HINT}>
+                    <input
+                      type="checkbox"
+                      checked={s.identity_checks}
+                      disabled={savingModeFor === s.id}
+                      onChange={(e) => void handleProctoringChange(s.id, { identity_checks: e.target.checked })}
+                      className="w-4 h-4 cursor-pointer accent-[var(--accent-primary)]"
+                    />
+                    Voice and photo checks
+                  </label>
+                )}
                 <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
                   <span>
                     {(s.units?.length ?? 0) + (s.course_outcomes?.length ?? 0) === 0

@@ -2,7 +2,7 @@
 
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from app.core.logging import logger
 from app.schemas.turn import GraderResult, RubricBreakdown
@@ -17,7 +17,7 @@ class GraderService:
 
     def __init__(
         self,
-        prompt_version: str = "v3",
+        prompt_version: str = "v4",
         llm_provider: Optional[Any] = None,
     ):
         self.prompt_version = prompt_version
@@ -128,7 +128,7 @@ class GraderService:
 
         parsed: Optional[Dict[str, Any]] = None
         try:
-            parsed = parse_grading(await self.llm.generate_json(prompt))
+            parsed = parse_grading(await self.llm.generate_json(prompt, schema=GRADING_SCHEMA), expected_key_points)
         except Exception as first_err:
             logger.warning(f"Initial LLM grading failed: {first_err}. Attempting repair prompt...")
         if parsed is None:
@@ -139,7 +139,9 @@ class GraderService:
                 "clarity and depth."
             )
             try:
-                parsed = parse_grading(await self.llm.generate_json(repair_prompt))
+                parsed = parse_grading(
+                    await self.llm.generate_json(repair_prompt, schema=GRADING_SCHEMA), expected_key_points
+                )
             except Exception as repair_err:
                 logger.error(f"LLM grading repair prompt also failed: {repair_err}.")
         if parsed is None:
@@ -200,6 +202,35 @@ class GraderService:
         )
 
 
+RUBRIC_CRITERIA = ("correctness", "completeness", "clarity", "depth")
+# The reply the grading prompt asks for. Key points are numbered, not repeated: every token costs time.
+GRADING_SCHEMA: Dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "key_points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer"},
+                    "covered": {"type": "string", "enum": ["yes", "partly", "no"]},
+                },
+                "required": ["n", "covered"],
+            },
+        },
+        "incorrect_claims": {"type": "array", "items": {"type": "string"}, "maxItems": 3},
+        "rubric": {
+            "type": "object",
+            "properties": {c: {"type": "number", "minimum": 0, "maximum": 10} for c in RUBRIC_CRITERIA},
+            "required": list(RUBRIC_CRITERIA),
+        },
+        "feedback": {"type": "string"},
+        "followup_needed": {"type": "boolean"},
+        "followup_type": {"type": "string", "enum": ["probe", "elaboration", "clarification", "none"]},
+    },
+    "required": ["key_points", "incorrect_claims", "rubric", "feedback", "followup_needed", "followup_type"],
+}
+
 COVERAGE_CREDIT = {"yes": 1.0, "partly": 0.5, "partial": 0.5, "partially": 0.5, "no": 0.0}
 FOLLOWUP_TYPES = {"probe", "elaboration", "clarification", "none"}
 
@@ -228,17 +259,18 @@ def _strings(value: Any) -> List[str]:
     return []
 
 
-def parse_grading(reply: Any) -> Optional[Dict[str, Any]]:
+def parse_grading(reply: Any, key_points: Sequence[str] = ()) -> Optional[Dict[str, Any]]:
     """Normalise a grading reply, or None when it lacks the four rubric scores.
 
     Local models vary the shape: the rubric may sit at the top level, scores may be strings, lists
-    may be single strings. A missing score is never filled in with a default.
+    may be single strings. A missing score is never filled in with a default. key_points are the
+    expected points, in prompt order: the reply refers to them by number.
     """
     if not isinstance(reply, dict):
         return None
     rubric = reply.get("rubric")
     source: Dict[str, Any] = rubric if isinstance(rubric, dict) else reply
-    scores = {k: _score(source.get(k, reply.get(k))) for k in ("correctness", "completeness", "clarity", "depth")}
+    scores = {k: _score(source.get(k, reply.get(k))) for k in RUBRIC_CRITERIA}
     if any(v is None for v in scores.values()):
         return None
     parsed: Dict[str, Any] = {k: float(v) for k, v in scores.items() if v is not None}
@@ -257,6 +289,15 @@ def parse_grading(reply: Any) -> Optional[Dict[str, Any]]:
             parsed["completeness"] = round(10.0 * sum(known) / len(known), 1)
 
     parsed["missing_points"] = _strings(source.get("missing_points", reply.get("missing_points")))
+    if not parsed["missing_points"] and isinstance(checklist, list):
+        parsed["missing_points"] = [
+            key_points[item["n"] - 1]
+            for item in checklist
+            if isinstance(item, dict)
+            and str(item.get("covered", "")).strip().lower() == "no"
+            and isinstance(item.get("n"), int)
+            and 1 <= item["n"] <= len(key_points)
+        ]
     parsed["incorrect_claims"] = _strings(source.get("incorrect_claims", reply.get("incorrect_claims")))
     feedback = reply.get("feedback")
     parsed["feedback"] = feedback.strip() if isinstance(feedback, str) and feedback.strip() else "Answer graded."

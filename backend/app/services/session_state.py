@@ -345,7 +345,14 @@ class VivaSessionOrchestrator:
 
         await finish_proctoring(db, session)
 
+        # Voice and photo checks (opt-in) compare the recordings in the background once this is saved.
+        from app.services.identity_checks import begin_checks, schedule
+
+        checks_queued = begin_checks(session)
+
         await db.commit()
+        if checks_queued:
+            schedule(session.id)
         if session.lti_resource_link_id:
             from app.services.lti import schedule_grade_sync
 

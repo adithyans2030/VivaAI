@@ -42,6 +42,16 @@ Set a real `SECRET_KEY` (`python -c "import secrets; print(secrets.token_hex(32)
 every backend restart logs everyone out. For the one-click demo buttons on the login page, set
 `VITE_DEMO_MODE=true` in `frontend/.env.local` (demo machines only).
 
+**Voice and photo checks** (optional, see [proctoring-checks.md](proctoring-checks.md)) need
+`requirements-ml.txt` and three model files, about 67 MB, downloaded once per server:
+
+```powershell
+.\.venv\Scripts\python -m app.scripts.download_identity_models
+```
+
+`/ready` then shows `"identity_checks_ready": true`, and teachers can turn the checks on per subject. They use
+the CPU only, so they don't compete with Whisper or Ollama for the GPU.
+
 Full variable reference: [`.env.example`](../.env.example). Provider data flows: [privacy-and-retention.md](privacy-and-retention.md#4-data-leaving-the-server).
 
 ## 3. Install & seed
