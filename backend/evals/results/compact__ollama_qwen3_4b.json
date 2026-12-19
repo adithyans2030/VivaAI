@@ -1417,6 +1417,234 @@
       "feedback": "Your answer mentions common deadlock resolution techniques but doesn't address the fixed order question or trade-offs. Try explaining how fixed order prevents circular wait.",
       "repeat": 0,
       "inputs": "c47575bf334f2f98"
+    },
+    {
+      "id": "Q06-1",
+      "qid": "Q06",
+      "bloom": 3,
+      "answer_type": "excellent",
+      "target": 9.7,
+      "target_criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 9.0,
+        "depth": 9.0
+      },
+      "seconds": 62.15,
+      "llm_calls": [
+        {
+          "seconds": 62.15,
+          "prompt_eval_count": 1485,
+          "eval_count": 173,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"yes\"\n    }\n  ],\n  \"incorrect_claims\": [],\n  \"rubric\": {\n    \"correctness\": 10,\n    \"completeness\": 10,\n    \"clarity\": 10,\n    \"depth\": 10\n  },\n  \"feedback\": \"Great explanation of linking Git, DVC, and MLflow for reproducibility.\",\n  \"followup_needed\": false,\n  \"followup_type\": \"none\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 10.0,
+        "depth": 10.0
+      },
+      "score": 10.0,
+      "all_scores": [
+        10.0
+      ],
+      "feedback": "Great explanation of linking Git, DVC, and MLflow for reproducibility.",
+      "repeat": 0,
+      "inputs": "9b3d866c5e852998"
+    },
+    {
+      "id": "Q06-2",
+      "qid": "Q06",
+      "bloom": 3,
+      "answer_type": "partial",
+      "target": 6.8,
+      "target_criteria": {
+        "correctness": 9.0,
+        "completeness": 5.0,
+        "clarity": 8.0,
+        "depth": 4.0
+      },
+      "seconds": 45.79,
+      "llm_calls": [
+        {
+          "seconds": 45.79,
+          "prompt_eval_count": 1379,
+          "eval_count": 196,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"Only mentions Git and MLflow, no DVC or environment details\"\n  ],\n  \"rubric\": {\n    \"correctness\": 7,\n    \"completeness\": 3,\n    \"clarity\": 8,\n    \"depth\": 3\n  },\n  \"feedback\": \"Your answer covers Git and MLflow but misses DVC for datasets and environment details needed for full reproducibility.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 7.0,
+        "completeness": 1.2,
+        "clarity": 8.0,
+        "depth": 3.0
+      },
+      "score": 4.9,
+      "all_scores": [
+        4.9
+      ],
+      "feedback": "Your answer covers Git and MLflow but misses DVC for datasets and environment details needed for full reproducibility.",
+      "repeat": 0,
+      "inputs": "2cf24c72f5d53a3d"
+    },
+    {
+      "id": "Q06-3",
+      "qid": "Q06",
+      "bloom": 3,
+      "answer_type": "misconception",
+      "target": 2.5,
+      "target_criteria": {
+        "correctness": 2.0,
+        "completeness": 1.0,
+        "clarity": 7.0,
+        "depth": 2.0
+      },
+      "seconds": 52.67,
+      "llm_calls": [
+        {
+          "seconds": 52.67,
+          "prompt_eval_count": 1389,
+          "eval_count": 219,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"store training data directly in Git\",\n    \"use DVC to deploy model to production\",\n    \"MLflow monitors model for drift\"\n  ],\n  \"rubric\": {\n    \"correctness\": 2,\n    \"completeness\": 0,\n    \"clarity\": 8,\n    \"depth\": 2\n  },\n  \"feedback\": \"Your answer mentions Git and DVC but doesn't explain how they help with reproducibility. Clarify the role of each tool in linking runs to data and code.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 2.0,
+        "completeness": 0.0,
+        "clarity": 8.0,
+        "depth": 2.0
+      },
+      "score": 2.4,
+      "all_scores": [
+        2.4
+      ],
+      "feedback": "Your answer mentions Git and DVC but doesn't explain how they help with reproducibility. Clarify the role of each tool in linking runs to data and code.",
+      "repeat": 0,
+      "inputs": "501e313da63ae4fc"
+    },
+    {
+      "id": "Q06-4",
+      "qid": "Q06",
+      "bloom": 3,
+      "answer_type": "vague",
+      "target": 4.2,
+      "target_criteria": {
+        "correctness": 6.0,
+        "completeness": 2.0,
+        "clarity": 7.0,
+        "depth": 1.0
+      },
+      "seconds": 49.52,
+      "llm_calls": [
+        {
+          "seconds": 49.52,
+          "prompt_eval_count": 1393,
+          "eval_count": 206,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"partly\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"I'd use proper MLOps tools like Git, DVC and MLflow together so everything is tracked and versioned\"\n  ],\n  \"rubric\": {\n    \"correctness\": 7,\n    \"completeness\": 5,\n    \"clarity\": 8,\n    \"depth\": 3\n  },\n  \"feedback\": \"Your answer mentions the right tools but doesn't specify how they link to create reproducibility.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 7.0,
+        "completeness": 5.0,
+        "clarity": 8.0,
+        "depth": 3.0
+      },
+      "score": 5.9,
+      "all_scores": [
+        5.9
+      ],
+      "feedback": "Your answer mentions the right tools but doesn't specify how they link to create reproducibility.",
+      "repeat": 0,
+      "inputs": "91fc58cd5e41b084"
+    },
+    {
+      "id": "Q06-5",
+      "qid": "Q06",
+      "bloom": 3,
+      "answer_type": "stt_noisy",
+      "target": 9.0,
+      "target_criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 6.0,
+        "depth": 8.0
+      },
+      "seconds": 44.42,
+      "llm_calls": [
+        {
+          "seconds": 44.42,
+          "prompt_eval_count": 1413,
+          "eval_count": 185,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"yes\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"the actual files go to remote storage\"\n  ],\n  \"rubric\": {\n    \"correctness\": 8,\n    \"completeness\": 10,\n    \"clarity\": 8,\n    \"depth\": 7\n  },\n  \"feedback\": \"Your answer covers all key points well but could mention the need for immutable identifiers to link the components.\",\n  \"followup_needed\": false,\n  \"followup_type\": \"none\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 8.0,
+        "completeness": 10.0,
+        "clarity": 8.0,
+        "depth": 7.0
+      },
+      "score": 8.3,
+      "all_scores": [
+        8.3
+      ],
+      "feedback": "Your answer covers all key points well but could mention the need for immutable identifiers to link the components.",
+      "repeat": 0,
+      "inputs": "12f925e5aad93033"
+    },
+    {
+      "id": "Q06-6",
+      "qid": "Q06",
+      "bloom": 3,
+      "answer_type": "off_topic",
+      "target": 2.1,
+      "target_criteria": {
+        "correctness": 3.0,
+        "completeness": 0.0,
+        "clarity": 6.0,
+        "depth": 0.0
+      },
+      "seconds": 45.21,
+      "llm_calls": [
+        {
+          "seconds": 45.21,
+          "prompt_eval_count": 1384,
+          "eval_count": 207,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"MLflow is an open source platform made by Databricks\"\n  ],\n  \"rubric\": {\n    \"correctness\": 5,\n    \"completeness\": 0,\n    \"clarity\": 8,\n    \"depth\": 2\n  },\n  \"feedback\": \"Your answer mentions MLflow but doesn't address how to set up Git, DVC, and MLflow for reproducibility. Focus on linking identifiers and versioning data/code.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 5.0,
+        "completeness": 0.0,
+        "clarity": 8.0,
+        "depth": 2.0
+      },
+      "score": 3.6,
+      "all_scores": [
+        3.6
+      ],
+      "feedback": "Your answer mentions MLflow but doesn't address how to set up Git, DVC, and MLflow for reproducibility. Focus on linking identifiers and versioning data/code.",
+      "repeat": 0,
+      "inputs": "797c1ae8dbdcbfa2"
     }
   ]
 }
