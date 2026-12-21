@@ -58,7 +58,8 @@ async def test_ollama_text_json_and_system_prompt() -> None:
 
     first = json.loads(seen[0].content)
     assert str(seen[0].url) == "http://ollama:11434/api/generate"
-    assert first == {"model": "qwen2.5:3b", "prompt": "q", "stream": False, "system": "be calm"}
+    # think=False: no hidden reasoning text before the reply.
+    assert first == {"model": "qwen2.5:3b", "prompt": "q", "stream": False, "think": False, "system": "be calm"}
 
 
 async def test_ollama_stream_yields_tokens_until_done() -> None:

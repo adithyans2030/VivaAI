@@ -8,14 +8,20 @@ export default function Navbar() {
   const { pathname, hash } = useLocation();
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<User | null>(() => api.getCachedUser());
   const [menuOpen, setMenuOpen] = useState(false);
+
+  // Re-read the cached user on every page change (signing in or out navigates). Done while rendering,
+  // not in the effect, so the page doesn't render once with the old user first.
+  const [userPath, setUserPath] = useState(pathname);
+  if (userPath !== pathname) {
+    setUserPath(pathname);
+    setUser(api.getCachedUser());
+  }
 
   useEffect(() => {
     let cancelled = false;
-    const cached = api.getCachedUser();
-    if (!cancelled) setUser(cached);
-    if (cached) {
+    if (api.getCachedUser()) {
       api.getMe().then((me) => {
         if (cancelled) return;
         setUser(me);
