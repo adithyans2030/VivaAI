@@ -28,15 +28,25 @@ class GeminiProvider(BaseLLMProvider):
 
     def _headers(self) -> Dict[str, str]:
         if not self.api_key:
-            raise ValueError("GEMINI_API_KEY is not configured")
+            raise ValueError(
+                "No Gemini API key: set GEMINI_API_KEY, or EXAMINER_GEMINI_API_KEY and GRADER_GEMINI_API_KEY"
+            )
         # Header, not ?key= query param, so the key never appears in request/access logs.
         return {"x-goog-api-key": self.api_key}
 
-    def _payload(self, prompt: str, system: Optional[str], json_mode: bool = False) -> Dict[str, Any]:
+    def _payload(
+        self,
+        prompt: str,
+        system: Optional[str],
+        json_mode: bool = False,
+        schema: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         payload: Dict[str, Any] = {"contents": [{"parts": [{"text": prompt}]}]}
         generation_config: Dict[str, Any] = {}
         if json_mode:
             generation_config["responseMimeType"] = "application/json"
+        if schema:
+            generation_config["responseJsonSchema"] = schema
         if self.temperature is not None:
             generation_config["temperature"] = self.temperature
         if generation_config:
@@ -68,7 +78,9 @@ class GeminiProvider(BaseLLMProvider):
     ) -> Dict[str, Any]:
         headers = self._headers()
         data = await self._post_json(
-            f"{self.base_url}/{self.model}:generateContent", self._payload(prompt, system, json_mode=True), headers
+            f"{self.base_url}/{self.model}:generateContent",
+            self._payload(prompt, system, json_mode=True, schema=schema),
+            headers,
         )
         return self.clean_json_string(self._candidate_text(data))
 

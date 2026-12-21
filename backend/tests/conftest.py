@@ -15,6 +15,11 @@ os.environ["EXAMINER_LLM_PROVIDER"] = ""
 os.environ["EXAMINER_MODEL"] = ""
 os.environ["GRADER_LLM_PROVIDER"] = ""
 os.environ["GRADER_MODEL"] = ""
+# Real API keys in a developer's .env must never be used by tests.
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["EXAMINER_GEMINI_API_KEY"] = ""
+os.environ["GRADER_GEMINI_API_KEY"] = ""
+os.environ["GROK_API_KEY"] = ""
 # A developer's .env may point at a Moodle sandbox; tests that need LTI configure it themselves.
 os.environ["LTI_ISSUER"] = ""
 os.environ["LTI_CLIENT_ID"] = ""

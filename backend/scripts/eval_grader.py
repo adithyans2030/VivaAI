@@ -29,6 +29,7 @@ BACKEND = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND))
 
 from app.services.bloom import grading_weights  # noqa: E402
+from app.services.grader import GRADING_SCHEMA  # noqa: E402
 
 TESTSET = BACKEND / "evals" / "grading_testset.xlsx"
 RESULTS = BACKEND / "evals" / "results"
@@ -93,31 +94,8 @@ def load_testset(path: Path = TESTSET) -> List[Dict[str, Any]]:
     return items
 
 
-# What the model must reply with, for Ollama's structured output (--schema).
-_SCORE = {"type": "number", "minimum": 0, "maximum": 10}
-_TEXTS = {"type": "array", "items": {"type": "string"}, "maxItems": 3}
-REPLY_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "key_points": {
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": {
-                    "n": {"type": "integer"},
-                    "covered": {"type": "string", "enum": ["yes", "partly", "no"]},
-                },
-                "required": ["n", "covered"],
-            },
-        },
-        "incorrect_claims": _TEXTS,
-        "rubric": {"type": "object", "properties": {c: _SCORE for c in CRITERIA}, "required": list(CRITERIA)},
-        "feedback": {"type": "string"},
-        "followup_needed": {"type": "boolean"},
-        "followup_type": {"type": "string", "enum": ["probe", "elaboration", "clarification", "none"]},
-    },
-    "required": ["key_points", "incorrect_claims", "rubric", "feedback", "followup_needed", "followup_type"],
-}
+# What the model must reply with, for Ollama's structured output (--schema): the app's own schema.
+REPLY_SCHEMA = GRADING_SCHEMA
 
 
 # ---- providers ------------------------------------------------------------------------------
@@ -130,8 +108,16 @@ def build_provider(spec: str, args: argparse.Namespace) -> Any:
     from app.services.llm.ollama import OllamaProvider
 
     if provider_name != "ollama":
+        from app.core.config import settings
+
         return Recorder(
-            get_llm_provider(force_provider=provider_name, model=model or None, temperature=args.temperature)
+            get_llm_provider(
+                force_provider=provider_name,
+                model=model or None,
+                temperature=args.temperature,
+                gemini_api_key=settings.gemini_key_for("grader"),
+            ),
+            pace=args.pace,
         )
 
     options: Dict[str, Any] = {}
@@ -159,12 +145,18 @@ def build_provider(spec: str, args: argparse.Namespace) -> Any:
 class Recorder:
     """Wraps a provider to time each call and keep Ollama's token counts."""
 
-    def __init__(self, inner: Any):
+    def __init__(self, inner: Any, pace: float = 0.0):
         self.inner = inner
         self.calls: List[Dict[str, Any]] = []
         original = inner._post_json
+        last = [0.0]
 
         async def post_json(url: str, payload: Dict[str, Any], headers: Optional[Dict[str, str]] = None) -> Any:
+            # --pace keeps a hosted API under its requests-per-minute limit.
+            wait = last[0] + pace - time.monotonic()
+            if wait > 0:
+                await asyncio.sleep(wait)
+            last[0] = time.monotonic()
             started = time.perf_counter()
             data = await original(url, payload, headers)
             call = {"seconds": round(time.perf_counter() - started, 2)}
@@ -173,6 +165,12 @@ class Recorder:
                 for key in ("prompt_eval_count", "eval_count", "done_reason", "response"):
                     if key in data:
                         call[key] = data[key]
+                if "candidates" in data:  # Gemini: the reply text, why it stopped, and token counts
+                    call["response"] = inner._candidate_text(data) if data.get("candidates") else ""
+                    call["done_reason"] = (data.get("candidates") or [{}])[0].get("finishReason")
+                    usage = data.get("usageMetadata", {})
+                    call["prompt_eval_count"] = usage.get("promptTokenCount")
+                    call["eval_count"] = usage.get("candidatesTokenCount")
             self.calls.append(call)
             return data
 
@@ -482,6 +480,7 @@ def main() -> None:
     parser.add_argument("--samples", type=int, default=1, help="grade each answer N times and take the median")
     parser.add_argument("--repeats", type=int, default=1, help="grade each answer N times to measure consistency")
     parser.add_argument("--schema", action="store_true", help="hold Ollama to the reply's JSON schema")
+    parser.add_argument("--pace", type=float, default=0.0, help="least seconds between calls to a hosted API")
     parser.add_argument("--timeout", type=float, default=180.0, help="seconds per LLM call")
     parser.add_argument("--report", action="store_true", help="print a comparison of every saved run")
     args = parser.parse_args()

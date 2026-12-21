@@ -51,6 +51,16 @@ temperature (`EXAMINER_LLM_PROVIDER` / `EXAMINER_MODEL` / `EXAMINER_TEMPERATURE`
 Left blank they use `LLM_PROVIDER` and its model. Using a different model for each role means no model marks
 questions it wrote itself, and lets a fast local model ask while a stronger one grades. The examiner runs hot
 (0.9 by default) for variety, the grader cold (0.1) for consistent marks. `GET /ready` reports both.
+With Gemini, each role can also have its own API key (`EXAMINER_GEMINI_API_KEY`, `GRADER_GEMINI_API_KEY`),
+from separate Google Cloud projects so the two roles do not share a rate limit.
+
+**Measuring the grader.** `evals/grading_testset.xlsx` holds spoken answers of known quality (excellent,
+partial, wrong, vague, off-topic, transcription errors, attempts to instruct the grader) with reference scores
+for review by a teacher. `python scripts/eval_grader.py --models gemini:<model> ollama:<model>` grades them with
+the real grader and reports the error against those scores, how often better answers rank higher, consistency,
+injection resistance and latency; `--report` compares saved runs. Check any prompt or model change with it.
+The grader asks for a compact reply (key points by number, prompt `v4`) held to a JSON schema on Ollama and
+Gemini, and works out the missing points itself.
 
 **Unpredictable questions.** Students should not be able to memorise a question list. Each question:
 - starts from a randomly chosen chunk of the subject's material that this session has not used yet, plus the

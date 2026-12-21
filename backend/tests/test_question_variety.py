@@ -88,6 +88,10 @@ async def test_temperature_reaches_every_provider() -> None:
     gemini_reply = {"candidates": [{"content": {"parts": [{"text": "{}"}]}}]}
     await GeminiProvider(api_key="k", transport=_capture(seen, gemini_reply), temperature=0.2).generate_json("q")
     assert seen[-1]["generationConfig"] == {"responseMimeType": "application/json", "temperature": 0.2}
+    await GeminiProvider(api_key="k", transport=_capture(seen, gemini_reply)).generate_json(
+        "q", schema={"type": "object"}
+    )
+    assert seen[-1]["generationConfig"]["responseJsonSchema"] == {"type": "object"}
 
     grok_reply = {"choices": [{"message": {"content": "{}"}}]}
     await GrokProvider(api_key="k", transport=_capture(seen, grok_reply), temperature=0.0).generate_json("q")
@@ -111,6 +115,19 @@ def test_role_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setenv("GRADER_TEMPERATURE", "3")
     with pytest.raises(ValidationError, match="between 0.0 and 2.0"):
         Settings()
+
+
+def test_each_role_uses_its_own_gemini_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "EXAMINER_LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GRADER_LLM_PROVIDER", "gemini")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "shared-key")
+    monkeypatch.setattr(settings, "EXAMINER_GEMINI_API_KEY", "")
+    monkeypatch.setattr(settings, "GRADER_GEMINI_API_KEY", "grader-key")
+    examiner_llm = get_role_llm_provider("examiner")
+    grader_llm = get_role_llm_provider("grader")
+    assert isinstance(examiner_llm, GeminiProvider) and isinstance(grader_llm, GeminiProvider)
+    assert examiner_llm.api_key == "shared-key"  # no key of its own: the shared one
+    assert grader_llm.api_key == "grader-key"
 
 
 def test_mock_role_provider_rejected_outside_testing(monkeypatch: pytest.MonkeyPatch) -> None:

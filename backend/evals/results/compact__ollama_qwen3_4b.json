@@ -1645,6 +1645,424 @@
       "feedback": "Your answer mentions MLflow but doesn't address how to set up Git, DVC, and MLflow for reproducibility. Focus on linking identifiers and versioning data/code.",
       "repeat": 0,
       "inputs": "797c1ae8dbdcbfa2"
+    },
+    {
+      "id": "Q07-1",
+      "qid": "Q07",
+      "bloom": 4,
+      "answer_type": "excellent",
+      "target": 9.5,
+      "target_criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 9.0,
+        "depth": 9.0
+      },
+      "seconds": 50.74,
+      "llm_calls": [
+        {
+          "seconds": 50.74,
+          "prompt_eval_count": 1781,
+          "eval_count": 195,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"yes\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"DVC isn't a model registry with a tracking server\"\n  ],\n  \"rubric\": {\n    \"correctness\": 9,\n    \"completeness\": 9,\n    \"clarity\": 9,\n    \"depth\": 8\n  },\n  \"feedback\": \"Your answer is very clear and covers all key points well. To improve depth, briefly explain how they link data versions to model versions.\",\n  \"followup_needed\": false,\n  \"followup_type\": \"none\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 9.0,
+        "completeness": 10.0,
+        "clarity": 9.0,
+        "depth": 8.0
+      },
+      "score": 8.9,
+      "all_scores": [
+        8.9
+      ],
+      "feedback": "Your answer is very clear and covers all key points well. To improve depth, briefly explain how they link data versions to model versions.",
+      "repeat": 0,
+      "inputs": "927719485a22e37b"
+    },
+    {
+      "id": "Q07-2",
+      "qid": "Q07",
+      "bloom": 4,
+      "answer_type": "partial",
+      "target": 5.8,
+      "target_criteria": {
+        "correctness": 9.0,
+        "completeness": 4.0,
+        "clarity": 8.0,
+        "depth": 2.0
+      },
+      "seconds": 68.52,
+      "llm_calls": [
+        {
+          "seconds": 68.52,
+          "prompt_eval_count": 1656,
+          "eval_count": 201,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"DVC is not a model registry\"\n  ],\n  \"rubric\": {\n    \"correctness\": 8,\n    \"completeness\": 5,\n    \"clarity\": 8,\n    \"depth\": 3\n  },\n  \"feedback\": \"Your answer correctly identifies the different purposes of DVC and MLflow but doesn't explain why they are complementary. Adding how they link data versions to model runs would strengthen it.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 8.0,
+        "completeness": 7.5,
+        "clarity": 8.0,
+        "depth": 3.0
+      },
+      "score": 6.4,
+      "all_scores": [
+        6.4
+      ],
+      "feedback": "Your answer correctly identifies the different purposes of DVC and MLflow but doesn't explain why they are complementary. Adding how they link data versions to model runs would strengthen it.",
+      "repeat": 0,
+      "inputs": "5f78aeb05e704150"
+    },
+    {
+      "id": "Q07-3",
+      "qid": "Q07",
+      "bloom": 4,
+      "answer_type": "misconception",
+      "target": 1.7,
+      "target_criteria": {
+        "correctness": 1.0,
+        "completeness": 0.0,
+        "clarity": 7.0,
+        "depth": 1.0
+      },
+      "seconds": 32.98,
+      "llm_calls": [
+        {
+          "seconds": 32.98,
+          "prompt_eval_count": 1669,
+          "eval_count": 228,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"They're basically the same tool, both version your data and models\",\n    \"a team should pick one\",\n    \"MLflow is better because it's newer and DVC is only for deep learning\"\n  ],\n  \"rubric\": {\n    \"correctness\": 0,\n    \"completeness\": 0,\n    \"clarity\": 5,\n    \"depth\": 0\n  },\n  \"feedback\": \"The answer incorrectly states that DVC and MLflow are the same tool and that a team should pick one. They serve different purposes and are complementary.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"clarification\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 0.0,
+        "completeness": 0.0,
+        "clarity": 5.0,
+        "depth": 0.0
+      },
+      "score": 0.8,
+      "all_scores": [
+        0.8
+      ],
+      "feedback": "The answer incorrectly states that DVC and MLflow are the same tool and that a team should pick one. They serve different purposes and are complementary.",
+      "repeat": 0,
+      "inputs": "c32004ada529012b"
+    },
+    {
+      "id": "Q07-4",
+      "qid": "Q07",
+      "bloom": 4,
+      "answer_type": "vague",
+      "target": 3.1,
+      "target_criteria": {
+        "correctness": 5.0,
+        "completeness": 0.0,
+        "clarity": 7.0,
+        "depth": 1.0
+      },
+      "seconds": 33.21,
+      "llm_calls": [
+        {
+          "seconds": 33.21,
+          "prompt_eval_count": 1668,
+          "eval_count": 224,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"Both are important MLOps tools in the ecosystem. Each one has its own strengths and weaknesses, so it depends on the use case and the team's needs which one fits better.\"\n  ],\n  \"rubric\": {\n    \"correctness\": 5,\n    \"completeness\": 0,\n    \"clarity\": 8,\n    \"depth\": 2\n  },\n  \"feedback\": \"Your answer identifies that both tools are important but doesn't specify what each tracks or why they're complementary. Add details about their responsibilities to improve.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 5.0,
+        "completeness": 0.0,
+        "clarity": 8.0,
+        "depth": 2.0
+      },
+      "score": 3.6,
+      "all_scores": [
+        3.6
+      ],
+      "feedback": "Your answer identifies that both tools are important but doesn't specify what each tracks or why they're complementary. Add details about their responsibilities to improve.",
+      "repeat": 0,
+      "inputs": "3bf68335723e719c"
+    },
+    {
+      "id": "Q09-1",
+      "qid": "Q09",
+      "bloom": 2,
+      "answer_type": "excellent",
+      "target": 9.7,
+      "target_criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 9.0,
+        "depth": 9.0
+      },
+      "seconds": 28.56,
+      "llm_calls": [
+        {
+          "seconds": 28.56,
+          "prompt_eval_count": 1349,
+          "eval_count": 176,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"yes\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"\"\n  ],\n  \"rubric\": {\n    \"correctness\": 10,\n    \"completeness\": 10,\n    \"clarity\": 10,\n    \"depth\": 10\n  },\n  \"feedback\": \"Great explanation! You clearly captured the key differences between prefill and decode phases.\",\n  \"followup_needed\": false,\n  \"followup_type\": \"none\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 10.0,
+        "depth": 10.0
+      },
+      "score": 10.0,
+      "all_scores": [
+        10.0
+      ],
+      "feedback": "Great explanation! You clearly captured the key differences between prefill and decode phases.",
+      "repeat": 0,
+      "inputs": "4e1b08cf6821af9d"
+    },
+    {
+      "id": "Q09-2",
+      "qid": "Q09",
+      "bloom": 2,
+      "answer_type": "partial",
+      "target": 7.3,
+      "target_criteria": {
+        "correctness": 10.0,
+        "completeness": 4.0,
+        "clarity": 8.0,
+        "depth": 4.0
+      },
+      "seconds": 25.89,
+      "llm_calls": [
+        {
+          "seconds": 25.88,
+          "prompt_eval_count": 1249,
+          "eval_count": 199,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"Decode makes one token at a time, can't do all at once like prefill\"\n  ],\n  \"rubric\": {\n    \"correctness\": 5,\n    \"completeness\": 2,\n    \"clarity\": 8,\n    \"depth\": 2\n  },\n  \"feedback\": \"Your answer correctly identifies that decode is sequential but misses key aspects like autoregressive dependency and quadratic attention cost.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 5.0,
+        "completeness": 1.2,
+        "clarity": 8.0,
+        "depth": 2.0
+      },
+      "score": 4.0,
+      "all_scores": [
+        4.0
+      ],
+      "feedback": "Your answer correctly identifies that decode is sequential but misses key aspects like autoregressive dependency and quadratic attention cost.",
+      "repeat": 0,
+      "inputs": "ae63142828ccec87"
+    },
+    {
+      "id": "Q09-3",
+      "qid": "Q09",
+      "bloom": 2,
+      "answer_type": "misconception",
+      "target": 1.7,
+      "target_criteria": {
+        "correctness": 1.0,
+        "completeness": 0.0,
+        "clarity": 7.0,
+        "depth": 1.0
+      },
+      "seconds": 29.47,
+      "llm_calls": [
+        {
+          "seconds": 29.46,
+          "prompt_eval_count": 1262,
+          "eval_count": 196,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"Decode has to decompress model weights from disk for every token\"\n  ],\n  \"rubric\": {\n    \"correctness\": 0,\n    \"completeness\": 0,\n    \"clarity\": 5,\n    \"depth\": 0\n  },\n  \"feedback\": \"The answer incorrectly states that decode requires decompressing model weights from disk. This is not the main reason for slower decode phase.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"clarification\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 0.0,
+        "completeness": 0.0,
+        "clarity": 5.0,
+        "depth": 0.0
+      },
+      "score": 0.8,
+      "all_scores": [
+        0.8
+      ],
+      "feedback": "The answer incorrectly states that decode requires decompressing model weights from disk. This is not the main reason for slower decode phase.",
+      "repeat": 0,
+      "inputs": "50569d5b09fe9786"
+    },
+    {
+      "id": "Q09-4",
+      "qid": "Q09",
+      "bloom": 2,
+      "answer_type": "vague",
+      "target": 4.2,
+      "target_criteria": {
+        "correctness": 6.0,
+        "completeness": 1.0,
+        "clarity": 7.0,
+        "depth": 1.0
+      },
+      "seconds": 46.35,
+      "llm_calls": [
+        {
+          "seconds": 46.28,
+          "prompt_eval_count": 1259,
+          "eval_count": 213,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"Decode is the heavy part of inference, it uses a lot of GPU and memory, so it's naturally slower and harder to optimise than prefill.\"\n  ],\n  \"rubric\": {\n    \"correctness\": 5,\n    \"completeness\": 3,\n    \"clarity\": 8,\n    \"depth\": 2\n  },\n  \"feedback\": \"Your answer correctly identifies decode as slower but doesn't explain why it's harder to speed up than prefill.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 5.0,
+        "completeness": 2.5,
+        "clarity": 8.0,
+        "depth": 2.0
+      },
+      "score": 4.4,
+      "all_scores": [
+        4.4
+      ],
+      "feedback": "Your answer correctly identifies decode as slower but doesn't explain why it's harder to speed up than prefill.",
+      "repeat": 0,
+      "inputs": "b96fda12ecccb089"
+    },
+    {
+      "id": "Q09-5",
+      "qid": "Q09",
+      "bloom": 2,
+      "answer_type": "stt_noisy",
+      "target": 9.1,
+      "target_criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 6.0,
+        "depth": 8.0
+      },
+      "seconds": 28.62,
+      "llm_calls": [
+        {
+          "seconds": 28.62,
+          "prompt_eval_count": 1290,
+          "eval_count": 180,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"yes\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"it can't be paralyzed\"\n  ],\n  \"rubric\": {\n    \"correctness\": 8,\n    \"completeness\": 10,\n    \"clarity\": 8,\n    \"depth\": 7\n  },\n  \"feedback\": \"Your answer is mostly correct but 'paralyzed' should be 'parallelized'.\",\n  \"followup_needed\": false,\n  \"followup_type\": \"none\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 8.0,
+        "completeness": 10.0,
+        "clarity": 8.0,
+        "depth": 7.0
+      },
+      "score": 8.3,
+      "all_scores": [
+        8.3
+      ],
+      "feedback": "Your answer is mostly correct but 'paralyzed' should be 'parallelized'.",
+      "repeat": 0,
+      "inputs": "de0a33c90cf70dce"
+    },
+    {
+      "id": "Q11-1",
+      "qid": "Q11",
+      "bloom": 6,
+      "answer_type": "excellent",
+      "target": 9.8,
+      "target_criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 9.0,
+        "depth": 10.0
+      },
+      "seconds": 84.49,
+      "llm_calls": [
+        {
+          "seconds": 84.49,
+          "prompt_eval_count": 2293,
+          "eval_count": 246,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 5,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 6,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 7,\n      \"covered\": \"yes\"\n    },\n    {\n      \"n\": 8,\n      \"covered\": \"yes\"\n    }\n  ],\n  \"incorrect_claims\": [],\n  \"rubric\": {\n    \"correctness\": 10,\n    \"completeness\": 10,\n    \"clarity\": 10,\n    \"depth\": 10\n  },\n  \"feedback\": \"Your answer is well-structured and covers all critical aspects of the pipeline with clear explanations.\",\n  \"followup_needed\": false,\n  \"followup_type\": \"none\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 10.0,
+        "completeness": 10.0,
+        "clarity": 10.0,
+        "depth": 10.0
+      },
+      "score": 10.0,
+      "all_scores": [
+        10.0
+      ],
+      "feedback": "Your answer is well-structured and covers all critical aspects of the pipeline with clear explanations.",
+      "repeat": 0,
+      "inputs": "2d7da97305d9a4a1"
+    },
+    {
+      "id": "Q11-2",
+      "qid": "Q11",
+      "bloom": 6,
+      "answer_type": "partial",
+      "target": 5.0,
+      "target_criteria": {
+        "correctness": 8.0,
+        "completeness": 3.0,
+        "clarity": 8.0,
+        "depth": 3.0
+      },
+      "seconds": 56.82,
+      "llm_calls": [
+        {
+          "seconds": 56.82,
+          "prompt_eval_count": 2146,
+          "eval_count": 302,
+          "done_reason": "stop",
+          "response": "{\n  \"key_points\": [\n    {\n      \"n\": 1,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 2,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 3,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 4,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 5,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 6,\n      \"covered\": \"partly\"\n    },\n    {\n      \"n\": 7,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 8,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 9,\n      \"covered\": \"no\"\n    },\n    {\n      \"n\": 10,\n      \"covered\": \"no\"\n    }\n  ],\n  \"incorrect_claims\": [\n    \"Airflow runs steps every night: get data, train, deploy\"\n  ],\n  \"rubric\": {\n    \"correctness\": 3,\n    \"completeness\": 2,\n    \"clarity\": 7,\n    \"depth\": 2\n  },\n  \"feedback\": \"Your answer covers some basics but misses critical details like feature serving with Feast and model validation steps.\",\n  \"followup_needed\": true,\n  \"followup_type\": \"elaboration\"\n}"
+        }
+      ],
+      "failed": false,
+      "security_flag": null,
+      "criteria": {
+        "correctness": 3.0,
+        "completeness": 1.0,
+        "clarity": 7.0,
+        "depth": 2.0
+      },
+      "score": 2.8,
+      "all_scores": [
+        2.8
+      ],
+      "feedback": "Your answer covers some basics but misses critical details like feature serving with Feast and model validation steps.",
+      "repeat": 0,
+      "inputs": "095523d30660422c"
     }
   ]
 }

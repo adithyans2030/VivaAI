@@ -67,7 +67,7 @@ class BaseLLMProvider(ABC):
     async def generate_json(
         self, prompt: str, system: Optional[str] = None, schema: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
-        """Generate a JSON object. Ollama is held to `schema` when one is given; other providers ignore it."""
+        """Generate a JSON object, held to `schema` when one is given (Ollama and Gemini; Grok ignores it)."""
         pass
 
     @abstractmethod

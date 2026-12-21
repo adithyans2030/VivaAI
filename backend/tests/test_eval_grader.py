@@ -105,6 +105,7 @@ def _args(**changes):
         schema=False,
         repeats=1,
         timeout=30.0,
+        pace=0.0,
     )
     return argparse.Namespace(**{**values, **changes})
 

@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     OLLAMA_BASE_URL: str = "http://localhost:11434"
     OLLAMA_MODEL: str = "gemma2:2b"
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-1.5-flash"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GROK_API_KEY: str = ""
     GROK_MODEL: str = "grok-beta"
 
@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     GRADER_MODEL: str = ""
     # Low: the same answer gets the same score.
     GRADER_TEMPERATURE: float = 0.1
+    # A Gemini key per role, each from its own Google Cloud project so each has its own rate limit.
+    # Empty: the role uses GEMINI_API_KEY.
+    EXAMINER_GEMINI_API_KEY: str = ""
+    GRADER_GEMINI_API_KEY: str = ""
 
     # STT Configuration
     STT_PROVIDER: Literal["whisper", "mock"] = "whisper"
@@ -141,6 +145,11 @@ class Settings(BaseSettings):
         """The provider name a role uses: its own setting, else LLM_PROVIDER."""
         own = self.EXAMINER_LLM_PROVIDER if role == "examiner" else self.GRADER_LLM_PROVIDER
         return own or self.LLM_PROVIDER
+
+    def gemini_key_for(self, role: Literal["examiner", "grader"]) -> str:
+        """The Gemini API key a role uses: its own key, else GEMINI_API_KEY."""
+        own = self.EXAMINER_GEMINI_API_KEY if role == "examiner" else self.GRADER_GEMINI_API_KEY
+        return own or self.GEMINI_API_KEY
 
     def llm_model_for(self, role: Literal["examiner", "grader"]) -> str:
         """The model a role uses: its own setting, else the default model of its provider."""

@@ -84,12 +84,14 @@ This depends entirely on configuration:
 | `LLM_PROVIDER=gemini` | Student **transcripts** and retrieved **course material** go to Google's Gemini API |
 | `LLM_PROVIDER=grok` | The same data goes to xAI's API |
 | `EXAMINER_LLM_PROVIDER` / `GRADER_LLM_PROVIDER` | As above, per role. The grader sees student transcripts; the examiner sees course material and, for follow-up probes, the previous answer |
+| `EXAMINER_GEMINI_API_KEY` / `GRADER_GEMINI_API_KEY` | No change in what is sent; each role's data goes to the Google Cloud project that owns its key |
 | `STT_PROVIDER=whisper` | Nothing; transcription is local. Voice recordings never leave the server. |
 | `TTS_PROVIDER=edge` | **Question text** (not student data) goes to Microsoft's Edge TTS service |
 | `TTS_PROVIDER=piper` or `browser` | Nothing |
 
 Before enabling a cloud LLM for real students, check the provider's data-retention and training terms
-and your institution's rules on sending student work to third parties.
+and your institution's rules on sending student work to third parties. On Gemini's free tier, Google may use
+prompts and replies to improve its products; the paid tier does not. For real students, use paid-tier keys.
 
 ## 5. Retention
 

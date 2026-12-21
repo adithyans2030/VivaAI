@@ -16,8 +16,12 @@ def get_llm_provider(
     force_provider: Optional[str] = None,
     model: Optional[str] = None,
     temperature: Optional[float] = None,
+    gemini_api_key: Optional[str] = None,
 ) -> BaseLLMProvider:
-    """Build an LLM provider: the configured LLM_PROVIDER unless one is named, with its default model."""
+    """Build an LLM provider: the configured LLM_PROVIDER unless one is named, with its default model.
+
+    gemini_api_key replaces GEMINI_API_KEY, for a role with its own key.
+    """
     provider_name = force_provider or settings.LLM_PROVIDER
 
     if provider_name == "ollama":
@@ -26,7 +30,9 @@ def get_llm_provider(
         )
     elif provider_name == "gemini":
         return GeminiProvider(
-            api_key=settings.GEMINI_API_KEY, model=model or settings.GEMINI_MODEL, temperature=temperature
+            api_key=gemini_api_key or settings.GEMINI_API_KEY,
+            model=model or settings.GEMINI_MODEL,
+            temperature=temperature,
         )
     elif provider_name == "grok":
         return GrokProvider(api_key=settings.GROK_API_KEY, model=model or settings.GROK_MODEL, temperature=temperature)
@@ -42,7 +48,7 @@ def get_llm_provider(
 def get_role_llm_provider(role: LLMRole) -> BaseLLMProvider:
     """The provider for the examiner (asks questions) or the grader (scores answers).
 
-    Each role has its own provider, model and temperature (EXAMINER_* / GRADER_* settings),
+    Each role has its own provider, model, temperature and Gemini key (EXAMINER_* / GRADER_* settings),
     falling back to LLM_PROVIDER and that provider's model.
     """
     temperature = settings.EXAMINER_TEMPERATURE if role == "examiner" else settings.GRADER_TEMPERATURE
@@ -50,4 +56,5 @@ def get_role_llm_provider(role: LLMRole) -> BaseLLMProvider:
         force_provider=settings.llm_provider_for(role),
         model=settings.llm_model_for(role),
         temperature=temperature,
+        gemini_api_key=settings.gemini_key_for(role),
     )
