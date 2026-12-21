@@ -21,12 +21,14 @@ def test_cuda_bin_folders_are_prepended_to_path_once(monkeypatch: pytest.MonkeyP
     (tmp_path / "cuda_nvrtc").mkdir()  # no bin folder: ignored
     _fake_nvidia(monkeypatch, tmp_path)
     monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setenv("PATH", "C:\\Windows")
+    # No drive letter: on a Linux CI runner os.pathsep is ":", which would split "C:\Windows" in two.
+    existing = str(tmp_path / "system")
+    monkeypatch.setenv("PATH", existing)
 
     added = stt.expose_pip_cuda_libraries()
 
     assert added == [str(tmp_path / "cublas" / "bin"), str(tmp_path / "cudnn" / "bin")]
-    assert os.environ["PATH"].split(os.pathsep) == [*added, "C:\\Windows"]
+    assert os.environ["PATH"].split(os.pathsep) == [*added, existing]
     assert stt.expose_pip_cuda_libraries() == []  # already there: PATH does not grow on reload
 
 
