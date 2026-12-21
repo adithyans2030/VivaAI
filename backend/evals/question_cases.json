@@ -1,0 +1,148 @@
+{
+  "_about": "Test cases for scripts/eval_questions.py. Each case is a subject with a syllabus unit, a course outcome and a few chunks of course material; the examiner is asked for one question at every Bloom's level for each case. Add cases freely: keep ids unique and material accurate, since the judge checks questions against it.",
+  "cases": [
+    {
+      "id": "sci-dsa",
+      "subject": "Data Structures and Algorithms",
+      "school": "sciences_engineering",
+      "program": "BSc Computer Science",
+      "unit": {"number": 4, "title": "Graph Algorithms", "topics": "Dijkstra's shortest path, Bellman-Ford, negative weight cycles"},
+      "outcome": {"code": "CO4", "description": "Select and justify shortest-path algorithms for weighted graphs"},
+      "material": [
+        "Dijkstra's algorithm finds shortest paths from one source in a graph whose edge weights are all non-negative. It repeatedly takes the unvisited vertex with the smallest tentative distance from a priority queue and relaxes its outgoing edges. Once a vertex is taken from the queue its distance is final. With a binary heap it runs in O((V + E) log V) time.",
+        "Bellman-Ford relaxes every edge V - 1 times, so it runs in O(VE) time. It works with negative edge weights. A further pass over all edges detects a negative weight cycle reachable from the source: if any distance can still be reduced, no shortest path exists for vertices affected by that cycle.",
+        "Dijkstra's algorithm can give wrong answers when an edge weight is negative, because a vertex finalised early might later be reachable more cheaply through a negative edge."
+      ]
+    },
+    {
+      "id": "sci-os",
+      "subject": "Operating Systems",
+      "school": "sciences_engineering",
+      "program": "BTech Computer Science",
+      "unit": {"number": 3, "title": "Deadlocks", "topics": "Coffman conditions, prevention, avoidance with the Banker's algorithm"},
+      "outcome": {"code": "CO3", "description": "Analyse resource allocation for deadlock and apply avoidance techniques"},
+      "material": [
+        "A deadlock can arise only if four conditions hold at the same time: mutual exclusion, hold and wait, no preemption, and circular wait. Prevention makes sure at least one of them can never hold, for example by requiring every process to request resources in a fixed global order, which rules out circular wait.",
+        "Deadlock avoidance needs each process to declare its maximum resource needs in advance. The Banker's algorithm grants a request only if the resulting state is safe, meaning there is some order in which every process can finish using the available resources plus those released by processes that finish before it.",
+        "Avoidance is rarely used in general-purpose kernels because processes seldom know their maximum needs in advance and the safety check adds cost to every request."
+      ]
+    },
+    {
+      "id": "sci-bio",
+      "subject": "Molecular Biology Techniques",
+      "school": "sciences_engineering",
+      "program": "BSc Biotechnology",
+      "unit": {"number": 2, "title": "Polymerase Chain Reaction", "topics": "PCR cycle stages, Taq polymerase, primer design, troubleshooting"},
+      "outcome": {"code": "CO2", "description": "Explain and troubleshoot DNA amplification by PCR"},
+      "material": [
+        "Each PCR cycle has three stages. Denaturation at about 94 to 98 degrees Celsius separates the two DNA strands. Annealing, usually at about 50 to 65 degrees Celsius, lets the short primers bind to complementary sequences flanking the target. Extension at about 72 degrees Celsius lets a heat-stable DNA polymerase, such as Taq polymerase from Thermus aquaticus, add nucleotides from each primer.",
+        "Because each cycle roughly doubles the number of target copies, about 30 cycles can produce millions of copies from a few templates. Taq polymerase is used because it survives the repeated denaturation steps.",
+        "If the annealing temperature is too low, primers may bind to partly matching sequences and produce extra, non-specific bands. If it is too high, primers may not bind at all and little or no product forms."
+      ]
+    },
+    {
+      "id": "com-fin",
+      "subject": "Financial Management",
+      "school": "commerce_management",
+      "program": "BCom",
+      "unit": {"number": 3, "title": "Capital Budgeting", "topics": "Payback period, net present value, internal rate of return"},
+      "outcome": {"code": "CO3", "description": "Evaluate investment proposals using capital budgeting techniques"},
+      "material": [
+        "The payback period is the time a project takes to recover its initial investment from its cash inflows. It is simple to calculate but ignores the time value of money and any cash flows after the payback point.",
+        "Net present value (NPV) discounts every future cash flow at the firm's cost of capital and subtracts the initial investment. A project with a positive NPV adds value to the firm and should be accepted when projects are independent.",
+        "The internal rate of return (IRR) is the discount rate at which NPV equals zero. When two projects are mutually exclusive, NPV and IRR can rank them differently, for example when the projects differ in size or in the timing of their cash flows; NPV is then usually preferred because it measures the value added in rupees."
+      ]
+    },
+    {
+      "id": "com-strat",
+      "subject": "Strategic Management",
+      "school": "commerce_management",
+      "program": "BBA",
+      "unit": {"number": 2, "title": "Industry Analysis", "topics": "Porter's Five Forces, industry attractiveness"},
+      "outcome": {"code": "CO2", "description": "Apply industry analysis frameworks to assess competitive environments"},
+      "material": [
+        "Porter's Five Forces describe what shapes competition and profitability in an industry: the threat of new entrants, the bargaining power of suppliers, the bargaining power of buyers, the threat of substitute products or services, and rivalry among existing competitors.",
+        "Barriers to entry such as economies of scale, high capital requirements, brand loyalty and government licensing reduce the threat of new entrants. Buyers are powerful when they are few, buy in large volumes, or can switch to another seller at little cost.",
+        "An industry in which all five forces are weak tends to be more profitable on average. The framework describes the industry as a whole; it does not by itself say which firm within the industry will do best."
+      ]
+    },
+    {
+      "id": "law-con",
+      "subject": "Constitutional Law I",
+      "school": "law",
+      "program": "BA LLB",
+      "unit": {"number": 2, "title": "Freedom of Speech and Expression", "topics": "Article 19(1)(a), reasonable restrictions under Article 19(2), online speech"},
+      "outcome": {"code": "CO2", "description": "Apply constitutional provisions on free speech to factual situations"},
+      "material": [
+        "Article 19(1)(a) of the Constitution of India guarantees all citizens the right to freedom of speech and expression. Article 19(2) allows the State to impose reasonable restrictions on this right in the interests of the sovereignty and integrity of India, the security of the State, friendly relations with foreign States, public order, decency or morality, or in relation to contempt of court, defamation or incitement to an offence.",
+        "A restriction must fall under one of the grounds listed in Article 19(2) and must be reasonable: it must have a proximate connection with the ground and must not be excessive or vague.",
+        "In Shreya Singhal v. Union of India (2015), the Supreme Court struck down Section 66A of the Information Technology Act, 2000, which punished sending online messages that were 'grossly offensive' or caused 'annoyance' or 'inconvenience'. The Court held that the provision was vague and overbroad and did not fall within the grounds in Article 19(2). It distinguished discussion and advocacy, which are protected, from incitement, which may be restricted."
+      ]
+    },
+    {
+      "id": "law-contract",
+      "subject": "Law of Contract",
+      "school": "law",
+      "program": "BBA LLB",
+      "unit": {"number": 1, "title": "Formation of Contract", "topics": "Offer, acceptance, consideration, capacity of minors"},
+      "outcome": {"code": "CO1", "description": "Apply the essentials of a valid contract under the Indian Contract Act, 1872"},
+      "material": [
+        "Under the Indian Contract Act, 1872, an agreement is a contract if it is made by the free consent of parties competent to contract, for a lawful consideration and with a lawful object, and is not expressly declared void (Section 10).",
+        "Section 2(d) defines consideration: when, at the desire of the promisor, the promisee or any other person has done or abstained from doing, or does or abstains from doing, or promises to do or abstain from doing something, that act or abstinence or promise is called a consideration for the promise. Consideration may therefore move from a person other than the promisee.",
+        "Section 11 makes a person who has not attained the age of majority incompetent to contract. In Mohori Bibee v. Dharmodas Ghose (1903), the Privy Council held that an agreement with a minor is void from the beginning, not merely voidable, so a mortgage executed by a minor could not be enforced against him."
+      ]
+    },
+    {
+      "id": "soc-psych",
+      "subject": "Abnormal Psychology",
+      "school": "social_sciences_humanities",
+      "program": "BA Psychology",
+      "unit": {"number": 3, "title": "Mood and Anxiety Disorders", "topics": "Major depressive disorder, generalized anxiety disorder, differential diagnosis"},
+      "outcome": {"code": "CO3", "description": "Apply DSM-5 criteria to case vignettes and distinguish related disorders"},
+      "material": [
+        "Under DSM-5, major depressive disorder requires five or more of nine symptoms present during the same two-week period, representing a change from previous functioning. At least one of the symptoms must be depressed mood or loss of interest or pleasure. Other symptoms include changes in weight or appetite, sleep disturbance, fatigue, feelings of worthlessness or excessive guilt, poor concentration, and recurrent thoughts of death.",
+        "Generalized anxiety disorder involves excessive anxiety and worry about a number of events or activities, occurring more days than not for at least six months. The person finds the worry difficult to control, and adults show at least three of six symptoms such as restlessness, being easily fatigued, difficulty concentrating, irritability, muscle tension and sleep disturbance.",
+        "Depression and generalized anxiety often occur together and share symptoms such as fatigue, poor concentration and sleep problems, so differential diagnosis looks at the core features: pervasive low mood or loss of pleasure for depression, and chronic, hard-to-control worry for generalized anxiety."
+      ]
+    },
+    {
+      "id": "soc-econ",
+      "subject": "Microeconomics",
+      "school": "social_sciences_humanities",
+      "program": "BA Economics",
+      "unit": {"number": 2, "title": "Elasticity of Demand", "topics": "Price elasticity, determinants, total revenue"},
+      "outcome": {"code": "CO2", "description": "Interpret price elasticity and its effect on revenue and policy"},
+      "material": [
+        "Price elasticity of demand measures how responsive the quantity demanded is to a change in price: the percentage change in quantity demanded divided by the percentage change in price. Demand is elastic when the absolute value is greater than one and inelastic when it is less than one.",
+        "Demand tends to be more elastic when close substitutes exist, when the good takes a large share of the buyer's budget, when it is a luxury rather than a necessity, and over a longer time period in which buyers can adjust.",
+        "When demand is elastic, a fall in price raises total revenue because quantity rises proportionally more than price falls. When demand is inelastic, a rise in price raises total revenue. This is why taxes on goods with inelastic demand, such as tobacco, raise revenue but change consumption relatively little."
+      ]
+    },
+    {
+      "id": "edu-ped",
+      "subject": "Learning and Teaching",
+      "school": "architecture_education",
+      "program": "BEd",
+      "unit": {"number": 2, "title": "Constructivist Learning", "topics": "Zone of proximal development, scaffolding, differentiated instruction"},
+      "outcome": {"code": "CO2", "description": "Plan instruction that supports learners within their zone of proximal development"},
+      "material": [
+        "Vygotsky described the zone of proximal development as the distance between what a learner can do alone and what the learner can do with guidance from a teacher or a more capable peer. Learning is most productive when tasks fall within this zone.",
+        "Scaffolding is temporary support, such as modelling, prompts, worked examples or partly completed tasks, that helps a learner work within the zone of proximal development. The support is gradually withdrawn as the learner becomes able to work independently.",
+        "Differentiated instruction adapts content, process or product to learners' readiness, interests and learning profiles, for example by giving groups in a mixed-ability class tasks of different complexity on the same topic, while keeping the same learning goal for all."
+      ]
+    },
+    {
+      "id": "arch-climate",
+      "subject": "Climate Responsive Architecture",
+      "school": "architecture_education",
+      "program": "BArch",
+      "unit": {"number": 3, "title": "Passive Cooling in Warm-Humid Climates", "topics": "Orientation, cross ventilation, shading, thermal mass"},
+      "outcome": {"code": "CO3", "description": "Apply passive cooling strategies to building design in warm-humid climates"},
+      "material": [
+        "In warm-humid climates, such as coastal India, air temperatures vary little between day and night and humidity is high, so the main aim of passive design is to keep out solar heat and to move air across occupants to help sweat evaporate.",
+        "Cross ventilation needs openings on opposite or adjacent walls, with the building oriented so that its openings face the prevailing breeze. Narrow plans, typically one room deep, let air pass through rooms easily. Wide overhangs, verandahs and shading devices keep direct sun and rain off walls and openings.",
+        "Heavy thermal mass, which helps in hot-dry climates by storing daytime heat and releasing it at night, is less useful in warm-humid climates because nights stay warm. Lightweight, well-shaded and well-ventilated construction is usually preferred there."
+      ]
+    }
+  ]
+}
