@@ -18,6 +18,7 @@ from app.models.turn import Turn
 from app.models.user import User
 from app.schemas.proctoring import ProctorHeartbeat
 from app.services.audio_conversion import transcode_to_wav
+from app.services.background_grading import queue_completion, schedule as schedule_grading
 from app.services.identity_checks import ask_for_photos, status_of
 from app.services.proctoring_monitor import handle_heartbeat, holds_next_question
 from app.services.session_state import get_viva_orchestrator
@@ -291,9 +292,9 @@ async def viva_session_websocket(
                     },
                 )
 
-                # Execute AI Grader & Advisory Authenticity assessment
+                # Save the answer first. Grading runs independently of the live conversation.
                 async with async_session_factory() as db:
-                    turn, grade_res, _auth_report = await orchestrator.evaluate_turn_submission(
+                    await orchestrator.record_turn_submission(
                         db=db,
                         session_id=session_id,
                         turn_id=turn_id,
@@ -304,19 +305,12 @@ async def viva_session_websocket(
                         onset_latency_seconds=payload.get("onset_latency_seconds"),
                     )
 
-                # Dispatch feedback event to student UI
+                schedule_grading(session_id)
                 await manager.send_json(
                     session_id,
                     {
-                        "type": "feedback",
-                        "payload": {
-                            "turn_id": turn_id,
-                            "score_0_10": grade_res.score_0_10,
-                            "counts_toward_score": turn.question_type != "warmup",
-                            "feedback": grade_res.feedback,
-                            "rubric": grade_res.rubric.model_dump(),
-                            # The advisory authenticity analysis is stored for teachers, never sent to students.
-                        },
+                        "type": "answer_recorded",
+                        "payload": {"turn_id": turn_id},
                     },
                 )
 
@@ -351,7 +345,7 @@ async def viva_session_websocket(
                                 },
                             )
                             break
-                        report = await orchestrator.finalize_session(db, sess)
+                        report = await queue_completion(db, sess)
                         await manager.send_json(
                             session_id, {"type": "session_complete", "payload": completion_summary_for_student(report)}
                         )
@@ -484,7 +478,7 @@ async def viva_session_websocket(
                         )
                         break
 
-                    report = await orchestrator.finalize_session(db, active_sess)
+                    report = await queue_completion(db, active_sess)
 
                 # Same student-safe summary as a normal finish: the authenticity analysis is teacher-only.
                 await manager.send_json(

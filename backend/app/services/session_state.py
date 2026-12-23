@@ -58,7 +58,7 @@ class VivaSessionOrchestrator:
 
         # Check for unfinished turn (reconnect scenario)
         for t in session.turns:
-            if t.transcript is None or t.score_0_10 is None:
+            if t.transcript is None:
                 logger.info(f"Session {session_id} resuming existing Turn {t.turn_number}")
                 return t, False
 
@@ -67,7 +67,6 @@ class VivaSessionOrchestrator:
 
         # Check completion condition
         if turns_count >= settings.MAX_QUESTIONS:
-            await self.finalize_session(db, session)
             return None, True
 
         # Calculate running score and covered topics
@@ -140,6 +139,30 @@ class VivaSessionOrchestrator:
         await db.refresh(new_turn)
 
         return new_turn, False
+
+    async def record_turn_submission(
+        self,
+        db: AsyncSession,
+        session_id: str,
+        turn_id: str,
+        student_transcript: str,
+        word_timestamps: List[Dict[str, Any]],
+        audio_path: Optional[str] = None,
+        audio_duration_seconds: Optional[float] = None,
+        onset_latency_seconds: Optional[float] = None,
+    ) -> None:
+        """Persist the answer before allowing the next question or scheduling grading."""
+        turn = (await db.execute(select(Turn).where(Turn.id == turn_id, Turn.session_id == session_id))).scalar_one_or_none()
+        if turn is None:
+            raise ValueError(f"Turn {turn_id} not found in session {session_id}.")
+        if turn.transcript is not None:
+            return
+        turn.transcript = student_transcript
+        turn.word_timestamps = word_timestamps
+        turn.student_audio_path = audio_path
+        turn.audio_duration_seconds = audio_duration_seconds
+        turn.speech_features = {"pending_onset_latency_seconds": onset_latency_seconds}
+        await db.commit()
 
     async def evaluate_turn_submission(
         self,
@@ -353,10 +376,7 @@ class VivaSessionOrchestrator:
         await db.commit()
         if checks_queued:
             schedule(session.id)
-        if session.lti_resource_link_id:
-            from app.services.lti import schedule_grade_sync
-
-            schedule_grade_sync(session.id)
+        # Gradebook sync follows the teacher's existing score override action.
         return final_report
 
     async def get_recovery_state(
@@ -380,7 +400,7 @@ class VivaSessionOrchestrator:
         # Find active question
         active_turn = None
         for t in session.turns:
-            if t.transcript is None or t.score_0_10 is None:
+            if t.transcript is None:
                 active_turn = t
                 break
 
@@ -400,7 +420,7 @@ class VivaSessionOrchestrator:
             }
             if active_turn
             else None,
-            "turns_completed": len([t for t in session.turns if t.score_0_10 is not None]),
+            "turns_completed": len([t for t in session.turns if t.transcript is not None]),
             "total_turns": len(session.turns),
             "max_questions": settings.MAX_QUESTIONS,
             "history": [
@@ -409,11 +429,9 @@ class VivaSessionOrchestrator:
                     "turn_number": t.turn_number,
                     "question_text": t.question_text,
                     "student_transcript": t.transcript,
-                    "score_0_10": t.score_0_10,
-                    "feedback": t.feedback,
                 }
                 for t in session.turns
-                if t.score_0_10 is not None
+                if t.transcript is not None
             ],
         }
 

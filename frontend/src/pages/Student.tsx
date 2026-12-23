@@ -402,18 +402,15 @@ export default function StudentVivaPage() {
         onTranscript: (text) => {
           if (text) updateTranscript(text);
         },
-        onFeedback: (fb) => {
+        onAnswerRecorded: (turnId) => {
           const question = questionRef.current;
           const completedTurn: Turn = {
-            id: fb.turn_id,
+            id: turnId,
             turn_number: question?.turn_number ?? 0,
             question_text: question?.question_text ?? "",
             question_type: question?.question_type ?? "",
             topic: question?.topic ?? "",
             transcript: transcriptRef.current.trim(),
-            score_0_10: fb.score_0_10 ?? undefined,
-            rubric_breakdown: fb.rubric,
-            feedback: fb.feedback,
             authenticity_likelihood: "unknown", // teacher-only; never sent to students
           };
           setTurns((prev) => [...prev, completedTurn]);
@@ -671,7 +668,7 @@ export default function StudentVivaPage() {
           {/* Turn Progression History */}
           {turns.length > 0 && (
             <div className="p-6 rounded-2xl bg-[var(--bg-card)] border border-[var(--border-default)] shadow-xs space-y-4">
-              <h3 className="font-editorial text-lg font-normal">Completed Turn Feedback</h3>
+              <h3 className="font-editorial text-lg font-normal">Recorded answers</h3>
               <div className="space-y-3">
                 {turns.map((t, i) => (
                   <div
@@ -683,11 +680,10 @@ export default function StudentVivaPage() {
                         Turn #{t.turn_number}: {t.topic}
                       </span>
                       <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {t.question_type === "warmup" ? "Warm-up · not scored" : `${t.score_0_10 ?? "—"}/10`}
+                        Answer recorded
                       </span>
                     </div>
                     <p className="text-xs text-[var(--text-secondary)] italic">&ldquo;{t.transcript}&rdquo;</p>
-                    <p className="text-xs text-[var(--text-muted)]">{t.feedback}</p>
                   </div>
                 ))}
               </div>

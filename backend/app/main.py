@@ -15,6 +15,7 @@ from app.core.config import settings
 from app.core.database import async_session_factory, init_db
 from app.core.errors import VivaIQError, vivaiq_exception_handler
 from app.core.logging import logger, setup_logging
+from app.services.background_grading import resume_pending as resume_grading
 from app.services.identity_checks import resume_pending
 from app.services.identity_models import models_ready
 from app.services.rag import sync_documents_into_vector_store
@@ -32,6 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     sync_task = None
     stt_task = None
     checks_task = None
+    grading_task = None
     if settings.ENVIRONMENT != "testing":
         retention_task = asyncio.create_task(run_retention_forever(async_session_factory))
         sync_task = asyncio.create_task(sync_documents_into_vector_store())
@@ -39,10 +41,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         # a 20-60 s model load while the UI just shows "Evaluating".
         stt_task = asyncio.create_task(asyncio.to_thread(_preload_stt))
         checks_task = asyncio.create_task(resume_pending(async_session_factory))
+        grading_task = asyncio.create_task(resume_grading(async_session_factory))
     logger.info("Database schema initialized. VivaIQ ready.")
     yield
     logger.info("Shutting down VivaIQ services...")
-    for task in (retention_task, sync_task, stt_task, checks_task):
+    for task in (retention_task, sync_task, stt_task, checks_task, grading_task):
         if task:
             task.cancel()
 

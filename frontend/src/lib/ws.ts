@@ -30,6 +30,7 @@ export type WSServerEventType =
   | "question"
   | "tts_audio"
   | "transcript"
+  | "answer_recorded"
   | "feedback"
   | "session_complete"
   | "error"
@@ -96,6 +97,7 @@ export interface WSEventHandlers {
   onQuestion?: (question: QuestionPayload) => void;
   onTTSAudio?: (audioB64: string, isLast: boolean) => void;
   onTranscript?: (text: string, words: WordTimestamp[]) => void;
+  onAnswerRecorded?: (turnId: string) => void;
   onFeedback?: (feedback: FeedbackPayload) => void;
   onSessionComplete?: (summary: SessionCompletePayload) => void;
   /** The server wants a camera photo now; answer over HTTP within `reply_within_s`. */
@@ -178,6 +180,9 @@ export class VivaWebSocketClient {
               break;
             case "transcript":
               this.handlers.onTranscript?.(payload.text, payload.words || []);
+              break;
+            case "answer_recorded":
+              this.handlers.onAnswerRecorded?.(payload.turn_id);
               break;
             case "feedback":
               this.handlers.onFeedback?.(payload);
