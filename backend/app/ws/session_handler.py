@@ -18,7 +18,8 @@ from app.models.turn import Turn
 from app.models.user import User
 from app.schemas.proctoring import ProctorHeartbeat
 from app.services.audio_conversion import transcode_to_wav
-from app.services.background_grading import queue_completion, schedule as schedule_grading
+from app.services.background_grading import queue_completion
+from app.services.background_grading import schedule as schedule_grading
 from app.services.identity_checks import ask_for_photos, status_of
 from app.services.proctoring_monitor import handle_heartbeat, holds_next_question
 from app.services.session_state import get_viva_orchestrator
@@ -202,8 +203,9 @@ async def viva_session_websocket(
                             },
                         )
                         continue
-                    if existing_turn.score_0_10 is not None:
-                        # Already graded: a second answer must not overwrite a score the student has seen.
+                    if existing_turn.transcript is not None:
+                        # Already answered (graded or still waiting in the background queue): the first
+                        # answer stands, and a second one is refused rather than silently dropped.
                         await manager.send_json(
                             session_id,
                             {

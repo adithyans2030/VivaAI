@@ -1,8 +1,9 @@
 """End-to-end viva lifecycle across all three roles.
 
 admin provisions teacher -> teacher creates subject -> student self-registers ->
-session + consent -> single-use WS ticket -> question / answer / feedback ->
-end session -> teacher report, override (audited) and CSV export.
+session + consent -> single-use WS ticket -> question / answer recorded (graded in the
+background, no score shown to the student) -> end session -> teacher report, override (audited)
+and CSV export.
 
 LLM and STT are the mock providers enforced by conftest, so this runs without a GPU.
 """
@@ -20,13 +21,14 @@ from app.core.security import create_access_token
 from app.main import app
 from app.models.audit import AuditLog
 from app.models.user import User
-from tests.conftest import test_async_session
+from tests.conftest import route_background_grading, test_async_session, wait_for_background_grading
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """Sync client (needed for WebSockets) bound to the in-memory test database."""
     monkeypatch.setattr(ws_handler, "async_session_factory", test_async_session)
+    route_background_grading(monkeypatch, test_async_session)
 
     async def override_get_db() -> AsyncGenerator:
         async with test_async_session() as session:
@@ -110,7 +112,7 @@ async def test_full_viva_lifecycle(client: TestClient, admin_user: User) -> None
         assert ws.receive_json()["type"] == "session_state"
 
         # Warm-up first (baseline only, never scored), then a real question.
-        scores = []
+        turn_ids = []
         for expected_type_is_warmup in (True, False):
             ws.send_json({"type": "request_question", "payload": {}})
             assert ws.receive_json()["payload"]["state"] == "examiner_speaking"
@@ -129,16 +131,23 @@ async def test_full_viva_lifecycle(client: TestClient, admin_user: User) -> None
             transcript = ws.receive_json()
             assert transcript["type"] == "transcript"
             assert transcript["payload"]["text"]
-            feedback = ws.receive_json()
-            assert feedback["type"] == "feedback"
-            assert 0 <= feedback["payload"]["score_0_10"] <= 10
-            assert feedback["payload"]["counts_toward_score"] is not expected_type_is_warmup
-            scores.append(feedback["payload"]["score_0_10"])
+            # The answer is saved and the viva moves on; grading happens in the background and the
+            # student sees no score or feedback during the viva.
+            recorded = ws.receive_json()
+            assert recorded == {"type": "answer_recorded", "payload": {"turn_id": turn_id}}
+            turn_ids.append(turn_id)
+            # The test database is one shared connection, and its lock can be tied to another test's
+            # event loop, so the grader and the next question must not use it at the same moment.
+            # (A real deployment has a connection per task and grades alongside the viva.)
+            wait_for_background_grading()
 
         ws.send_json({"type": "end_session", "payload": {}})
         complete = ws.receive_json()
         assert complete["type"] == "session_complete"
-        assert complete["payload"]["total_score"] == scores[1]  # warm-up excluded
+        assert complete["payload"]["total_score"] is None  # not graded yet
+        assert complete["payload"]["turn_summaries"] == []
+
+    wait_for_background_grading()
 
     # The ticket was consumed: reusing it must fail
     with pytest.raises(Exception):
@@ -152,6 +161,11 @@ async def test_full_viva_lifecycle(client: TestClient, admin_user: User) -> None
     assert report["student_name"] == "E2E Student"
     assert len(report["turns"]) == 2
     assert all(t["transcript"] for t in report["turns"])
+    # Background grading scored both answers; the warm-up does not count toward the total.
+    scores = {t["id"]: t["score_0_10"] for t in report["turns"]}
+    assert all(0 <= s <= 10 for s in scores.values())
+    assert report["total_score"] == scores[turn_ids[1]]
+    assert report["analytics"]  # the final report was written once grading finished
     assert isinstance(report["authenticity_reasons"], list)
 
     # Students cannot use teacher-only tooling

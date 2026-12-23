@@ -105,6 +105,11 @@ class Settings(BaseSettings):
     # Viva Session Defaults
     MIN_QUESTIONS: int = 6
     MAX_QUESTIONS: int = 10
+    # Questions other students in the same subject were asked in this many days are not repeated,
+    # and the material they started from is used last. 0 turns the class-wide check off.
+    CLASS_HISTORY_DAYS: int = 30
+    # At most this many of those questions (the most recent) are checked.
+    CLASS_HISTORY_LIMIT: int = 400
 
     # Where the single-page frontend is served (LTI launches redirect the browser there).
     FRONTEND_URL: str = "http://localhost:3000"

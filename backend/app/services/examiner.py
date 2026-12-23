@@ -10,11 +10,19 @@ Questions are kept unpredictable on purpose, so students cannot memorise a fixed
 - each prompt carries a randomly chosen framing that suits the level (scenario, trade-off, ...);
 - the examiner model runs at a high temperature (EXAMINER_TEMPERATURE);
 - the questions already asked go into the prompt, and a near-repeat is regenerated.
+
+Students who sit the same subject are kept apart too (the class history, see ClassHistory):
+- a question close to one another student in the subject was recently asked is regenerated on
+  different material, and is used only when no fresh question can be had;
+- the material each question starts from is, among the candidates, the one the class has been
+  asked about least.
 Randomness comes from the operating system (SystemRandom) unless a seeded rng is injected.
 """
 
 import random
 import re
+from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -81,6 +89,14 @@ PROBE_FALLBACKS = [
 
 # Questions sharing this much of their vocabulary with an earlier one count as a repeat.
 REPEAT_SIMILARITY = 0.6
+# Attempts at a fresh question (each on different material) before settling for something else.
+QUESTION_ATTEMPTS = 3
+# Random material drawn as candidate starting points; the one the class has used least is taken.
+SEED_CANDIDATES = 20
+# Best matches for a syllabus unit that a question may start from: at most this many, and only
+# those scoring at least this share of the best match, so off-unit material is never picked.
+UNIT_SEED_POOL = 5
+UNIT_SEED_MIN_SHARE = 0.7
 _STOPWORDS = {
     "what", "which", "when", "where", "why", "how", "does", "the", "and", "that", "this", "with",
     "your", "you", "from", "into", "about", "would", "could", "explain", "describe", "please", "tell",
@@ -118,6 +134,44 @@ def is_repeat(question: str, previous: Sequence[str], threshold: float = REPEAT_
         if len(words & other) / len(words | other) >= threshold:
             return True
     return False
+
+
+SourceKey = Tuple[str, int]
+
+
+@dataclass
+class ClassHistory:
+    """What other students in the same subject were recently asked.
+
+    questions: their question texts, to keep a new question from (nearly) repeating one of them.
+    seed_counts: how many of their questions started from each piece of material, keyed by
+    (document_id, chunk_index); material the class has seen least is preferred.
+    """
+
+    questions: List[str] = field(default_factory=list)
+    seed_counts: Counter = field(default_factory=Counter)
+
+    @classmethod
+    def from_turns(cls, turns: Sequence[Tuple[str, str, Optional[List[Dict[str, Any]]]]]) -> "ClassHistory":
+        """Build from (question_text, question_type, source_references) of other students' turns."""
+        history = cls()
+        for text, q_type, refs in turns:
+            if q_type in ("warmup", "probe"):
+                # A warm-up is not about the material, and a probe reuses its parent's material.
+                continue
+            if text:
+                history.questions.append(text)
+            # The first reference is the material the question started from.
+            key = _source_key(refs[0]) if refs else None
+            if key:
+                history.seed_counts[key] += 1
+        return history
+
+
+def _least_used(candidates: Sequence[SourceReference], counts: Counter, rng: random.Random) -> SourceReference:
+    """The candidate the class has started fewest questions from; ties broken at random."""
+    fewest = min(counts[(c.document_id, c.chunk_index)] for c in candidates)
+    return rng.choice([c for c in candidates if counts[(c.document_id, c.chunk_index)] == fewest])
 
 
 def _syllabus_block(unit: Optional[SyllabusUnit], outcome: Optional[CourseOutcome]) -> str:
@@ -220,25 +274,39 @@ class ExaminerService:
         preferred_topic: Optional[str],
         used_sources: Set[Tuple[str, int]],
         unit_query: Optional[str] = None,
+        class_seed_counts: Optional[Counter] = None,
     ) -> RetrievedContext:
         """Material for the next question: a seed chunk plus chunks closely related to it.
 
-        With a syllabus unit, the seed is the best match for the unit's title and topics that has not
-        been used yet; without one, a random unused chunk from anywhere in the material.
+        With a syllabus unit, the seed is one of the unit's best matches (its title and topics) not
+        used yet this session; without one, an unused chunk from anywhere in the material. Among
+        those candidates, the seed is the one other students in the subject were asked about least,
+        with ties broken at random, so students do not all start from the same passage.
         """
         rag_store = get_rag_store()
         if preferred_topic:
             return await rag_store.retrieve(subject_id, query=preferred_topic, top_k=3)
 
+        counts = class_seed_counts if class_seed_counts is not None else Counter()
         if unit_query:
-            matches = (await rag_store.retrieve(subject_id, query=unit_query, top_k=8)).sources
-            unused = [m for m in matches if (m.document_id, m.chunk_index) not in used_sources]
-            seeds = (unused or matches)[:1]
+            matches = (await rag_store.retrieve(subject_id, query=unit_query, top_k=UNIT_SEED_POOL)).sources
+            best = max((m.score for m in matches), default=0.0)
+            strong = [m for m in matches if m.score >= best * UNIT_SEED_MIN_SHARE] if best > 0 else matches
+
+            def fresh(found: List[SourceReference]) -> List[SourceReference]:
+                return [m for m in found if (m.document_id, m.chunk_index) not in used_sources]
+
+            # Strong unused matches; once this student has had those, weaker unused ones; then repeats.
+            candidates = fresh(strong) or fresh(matches) or strong
         else:
-            seeds = await rag_store.sample_chunks(subject_id, count=1, exclude=used_sources, rng=self.rng)
-        if not seeds:
+            candidates = await rag_store.sample_chunks(
+                subject_id, count=SEED_CANDIDATES, exclude=used_sources, rng=self.rng
+            )
+            # The store falls back to used material once everything is used; prefer unused if any.
+            candidates = [c for c in candidates if (c.document_id, c.chunk_index) not in used_sources] or candidates
+        if not candidates:
             return RetrievedContext(subject_id=subject_id, query="")
-        seed = seeds[0]
+        seed = _least_used(candidates, counts, self.rng)
         related = await rag_store.retrieve(subject_id, query=seed.excerpt[:600], top_k=3)
 
         sources: List[SourceReference] = [seed]
@@ -320,6 +388,7 @@ class ExaminerService:
         units: Optional[Sequence[SyllabusUnit]] = None,
         outcomes: Optional[Sequence[CourseOutcome]] = None,
         syllabus_history: Optional[Sequence[Tuple[Optional[int], Optional[str]]]] = None,
+        class_history: Optional[ClassHistory] = None,
     ) -> GeneratedQuestion:
         """Formulate the next exam question grounded in RAG material.
 
@@ -332,6 +401,8 @@ class ExaminerService:
         units / outcomes: the subject's syllabus, if the teacher has entered one.
         syllabus_history: (unit number, outcome code) of each earlier turn; spreads questions across
         the units and outcomes.
+        class_history: what other students in the subject were recently asked; the new question
+        avoids their questions and the material they started from.
         """
         previous_questions = previous_questions or []
         bloom_level = next_level(bloom_history or [], *bloom_range)
@@ -384,13 +455,19 @@ class ExaminerService:
             f"Choose a specific topic from {unit.label}" if unit else "Choose a specific topic from the course context"
         )
 
+        class_history = class_history or ClassHistory()
         q_text = ""
         topic = preferred_topic or "Core Subject Concept"
         key_points: List[str] = []
         retrieved = RetrievedContext(subject_id=subject_id, query="")
-        # A second attempt, on different material, when the model repeats an earlier question.
-        for attempt in range(2):
-            retrieved = await self._gather_context(subject_id, preferred_topic, used, unit_query)
+        # A question close to one another student was asked: kept in reserve, used only when no
+        # fresh question comes. It still beats a generic fallback, which every student can get.
+        reserve: Optional[Tuple[str, str, List[str], RetrievedContext]] = None
+        # Further attempts, on different material, when the model repeats an earlier question.
+        for attempt in range(QUESTION_ATTEMPTS):
+            retrieved = await self._gather_context(
+                subject_id, preferred_topic, used, unit_query, class_history.seed_counts
+            )
             if unit:
                 no_material = (
                     f"No study material matching this unit has been uploaded for {subject_name}. Ask about "
@@ -424,13 +501,21 @@ class ExaminerService:
                 break
             candidate = str(result_json.get("question_text") or "").strip()
             if candidate and not is_repeat(candidate, previous_questions):
-                q_text = candidate
-                topic = str(result_json.get("topic") or "").strip() or topic
+                cand_topic = str(result_json.get("topic") or "").strip() or topic
                 raw_points = result_json.get("expected_key_points") or []
-                key_points = [str(p) for p in raw_points if str(p).strip()] if isinstance(raw_points, list) else []
-                break
-            logger.info(f"Examiner produced a repeat or empty question (attempt {attempt + 1}); retrying.")
+                cand_points = [str(p) for p in raw_points if str(p).strip()] if isinstance(raw_points, list) else []
+                if not is_repeat(candidate, class_history.questions):
+                    q_text, topic, key_points = candidate, cand_topic, cand_points
+                    break
+                logger.info(f"Examiner question is close to one another student was asked (attempt {attempt + 1}).")
+                if reserve is None:
+                    reserve = (candidate, cand_topic, cand_points, retrieved)
+            else:
+                logger.info(f"Examiner produced a repeat or empty question (attempt {attempt + 1}); retrying.")
             used |= {(s.document_id, s.chunk_index) for s in retrieved.sources}
+
+        if not q_text and reserve is not None:
+            q_text, topic, key_points, retrieved = reserve
 
         level_asked: Optional[int] = bloom_level
         if not q_text:

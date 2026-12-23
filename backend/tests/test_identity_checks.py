@@ -37,7 +37,7 @@ from app.services.proctoring import summarize
 from app.services.similarity import largest_group, similarity_matrix
 from app.services.voice_check import Answer, VoiceResult, compare_voices
 from app.services.voice_print import SAMPLE_RATE, fbank, speech_only, speech_windows
-from tests.conftest import test_async_session
+from tests.conftest import route_background_grading, test_async_session, wait_for_background_grading
 from tests.test_websocket import _ticket
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
@@ -544,6 +544,7 @@ def test_photo_requests_over_the_websocket_and_comparison_at_the_end(
 
     monkeypatch.setattr(ws_handler, "async_session_factory", own_connections)
     monkeypatch.setattr(database, "async_session_factory", own_connections)
+    route_background_grading(monkeypatch, own_connections)
     monkeypatch.setattr(checks, "FIRST_PHOTO_AFTER", (0.0, 0.05))
     monkeypatch.setattr(checks, "RETRY_AFTER", (0.05, 0.1))
     compared: List[checks.Evidence] = []
@@ -588,6 +589,8 @@ def test_photo_requests_over_the_websocket_and_comparison_at_the_end(
                 ws.send_json({"type": "end_session", "payload": {}})
                 while ws.receive_json()["type"] != "session_complete":
                     pass
+            # The final report, which queues the identity comparison, follows background grading.
+            wait_for_background_grading()
             for _ in range(100):
                 report = client.get(f"/api/v1/sessions/{sid}/proctoring", headers=teacher).json()
                 if report["identity_checks"]["status"] != "pending":

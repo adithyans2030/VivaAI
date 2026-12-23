@@ -32,7 +32,8 @@ os.environ["PROCTORING_STORAGE_PATH"] = os.path.join(os.environ["DATA_DIR"], "pr
 os.environ["DOCUMENT_STORAGE_PATH"] = os.path.join(os.environ["DATA_DIR"], "documents")
 os.environ["CHROMA_PERSIST_PATH"] = os.path.join(os.environ["DATA_DIR"], "chromadb")
 
-from typing import AsyncGenerator
+import time
+from typing import Any, AsyncGenerator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -42,6 +43,8 @@ from app.core.database import Base, get_db
 from app.core.security import get_password_hash
 from app.main import app
 from app.models.user import User, UserRole
+from app.services import background_grading
+from app.ws import session_handler as ws_handler
 
 # In-memory SQLite for testing
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
@@ -59,6 +62,45 @@ test_async_session = async_sessionmaker(
     autocommit=False,
     autoflush=False,
 )
+
+
+# Captured before any test patches it.
+_real_schedule = background_grading.schedule
+
+
+def route_background_grading(monkeypatch: pytest.MonkeyPatch, factory: Any) -> None:
+    """Send background grading to the given database, or turn it off with factory=None.
+
+    schedule() binds the real session factory as a default argument when the module loads, so
+    patching app.core.database is not enough: the WebSocket handler's import and the module's own
+    name (used by queue_completion) are both replaced.
+
+    A test that turns grading on must call wait_for_background_grading() before its TestClient
+    closes: a job cut off with its event loop leaves the shared test connection locked.
+    """
+
+    def schedule(session_id: str, session_factory: Any = None) -> None:
+        if factory is not None:
+            _real_schedule(session_id, factory)
+
+    monkeypatch.setattr(background_grading, "schedule", schedule)
+    monkeypatch.setattr(ws_handler, "schedule_grading", schedule)
+
+
+def wait_for_background_grading(timeout: float = 10.0) -> None:
+    """Block until every scheduled grading job has finished (for TestClient tests, whose event
+    loop runs in another thread)."""
+    deadline = time.monotonic() + timeout
+    while background_grading._jobs:
+        if time.monotonic() > deadline:
+            raise AssertionError(f"Background grading still running after {timeout} s")
+        time.sleep(0.02)
+
+
+@pytest.fixture(autouse=True)
+def background_grading_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Background grading is off unless a test turns it on, and never touches the real database."""
+    route_background_grading(monkeypatch, None)
 
 
 @pytest.fixture(scope="session")

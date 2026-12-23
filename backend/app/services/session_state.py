@@ -4,6 +4,7 @@ Manages session lifecycle (CREATED -> WARMUP -> IN_PROGRESS -> COMPLETED),
 adaptive question sequencing, reconnect recovery, and end-of-session aggregation.
 """
 
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy import select
@@ -17,9 +18,34 @@ from app.models.subject import Subject
 from app.models.turn import Turn
 from app.services.authenticity import AuthenticityReport, get_authenticity_analyzer
 from app.services.bloom import bloom_breakdown, level_label
-from app.services.examiner import ExaminerService, get_examiner_service
+from app.services.examiner import ClassHistory, ExaminerService, get_examiner_service
 from app.services.grader import GraderResult, GraderService, get_grader_service
 from app.services.syllabus import outcome_breakdown, parse_outcomes, parse_units, unit_breakdown
+
+
+async def load_class_history(db: AsyncSession, subject_id: str, session_id: str) -> ClassHistory:
+    """What other students in the subject were asked in the last CLASS_HISTORY_DAYS days.
+
+    Covers every other session of the subject, finished or still running, so two students sitting
+    the viva at the same time are kept apart as well.
+    """
+    if settings.CLASS_HISTORY_DAYS <= 0 or settings.CLASS_HISTORY_LIMIT <= 0:
+        return ClassHistory()
+    since = datetime.now(timezone.utc) - timedelta(days=settings.CLASS_HISTORY_DAYS)
+    stmt = (
+        select(Turn.question_text, Turn.question_type, Turn.source_references)
+        .join(VivaSession, Turn.session_id == VivaSession.id)
+        .where(
+            VivaSession.subject_id == subject_id,
+            VivaSession.id != session_id,
+            Turn.created_at >= since,
+            Turn.question_type.not_in(["warmup", "probe"]),
+        )
+        .order_by(Turn.created_at.desc())
+        .limit(settings.CLASS_HISTORY_LIMIT)
+    )
+    rows = (await db.execute(stmt)).all()
+    return ClassHistory.from_turns([(r[0], r[1], r[2]) for r in rows])
 
 
 class VivaSessionOrchestrator:
@@ -95,6 +121,12 @@ class VivaSessionOrchestrator:
 
         # Formulate next question adaptively
         subject_name = session.subject.name if session.subject else "General Topic"
+        # The warm-up and probes are not checked against the class, so skip the query for them.
+        class_history = (
+            await load_class_history(db, session.subject_id, session.id)
+            if next_turn_number > 1 and followup_context is None
+            else None
+        )
         gen_q = await self.examiner.generate_question(
             subject_id=session.subject_id,
             subject_name=subject_name,
@@ -112,6 +144,7 @@ class VivaSessionOrchestrator:
             units=parse_units(session.subject.units) if session.subject else [],
             outcomes=parse_outcomes(session.subject.course_outcomes) if session.subject else [],
             syllabus_history=[(t.unit_number, t.course_outcome) for t in session.turns],
+            class_history=class_history,
         )
 
         # Update session status

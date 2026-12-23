@@ -172,10 +172,10 @@ def test_websocket_viva_flow(
             assert "text" in msg2["payload"]
             assert len(msg2["payload"]["words"]) > 0
 
-            # Expect feedback evaluated by grader
-            msg_feedback = ws.receive_json()
-            assert msg_feedback["type"] == "feedback"
-            assert "score_0_10" in msg_feedback["payload"]
+            # The answer is recorded; grading runs in the background, with no score sent to the student
+            msg_recorded = ws.receive_json()
+            assert msg_recorded["type"] == "answer_recorded"
+            assert msg_recorded["payload"] == {"turn_id": turn_id}
 
             # 6.7 End session cleanly
             ws.send_json({"type": "end_session", "payload": {}})

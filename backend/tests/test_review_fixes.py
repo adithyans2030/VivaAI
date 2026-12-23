@@ -151,9 +151,9 @@ def test_graded_turn_cannot_be_answered_again_and_early_end_hides_authenticity(
                 ws.send_json(audio)
                 ws.send_json({"type": "speech_end", "payload": {"turn_id": turn_id}})
                 kinds = [ws.receive_json()["type"] for _ in range(3)]
-                assert kinds == ["state_change", "transcript", "feedback"]
+                assert kinds == ["state_change", "transcript", "answer_recorded"]
 
-                # A second answer to the graded question used to overwrite its score.
+                # A second answer to an answered question used to overwrite its score.
                 ws.send_json(audio)
                 ws.send_json({"type": "speech_end", "payload": {"turn_id": turn_id}})
                 err = ws.receive_json()

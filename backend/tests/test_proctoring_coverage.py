@@ -23,7 +23,7 @@ from app.services.proctoring_monitor import (
     coverage_of,
     record_heartbeat,
 )
-from tests.conftest import test_async_session
+from tests.conftest import route_background_grading, test_async_session, wait_for_background_grading
 from tests.test_websocket import _ticket
 
 T0 = datetime(2026, 12, 18, 10, 0, tzinfo=timezone.utc)
@@ -357,6 +357,7 @@ def test_required_mode_holds_questions_until_proctoring_reports(
     student_user: User, teacher_user: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(ws_handler, "async_session_factory", test_async_session)
+    route_background_grading(monkeypatch, test_async_session)
 
     async def override_get_db() -> AsyncGenerator:
         async with test_async_session() as session:
@@ -407,6 +408,8 @@ def test_required_mode_holds_questions_until_proctoring_reports(
                 ws.send_json({"type": "end_session", "payload": {}})
                 assert ws.receive_json()["type"] == "session_complete"
 
+            # Coverage is worked out in the final report, written once background grading finishes.
+            wait_for_background_grading()
             report = client.get(f"/api/v1/sessions/{session_id}/proctoring", headers=teacher).json()
             assert report["mode"] == "required" and report["started_at"] and report["window_started_at"]
             # One heartbeat after the first question isn't an interval of coverage yet
