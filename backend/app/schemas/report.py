@@ -34,6 +34,9 @@ class SessionReport(BaseModel):
     teacher_notes: Optional[str]
     turns: List[TurnResponse]
     analytics: Dict[str, Any] = {}
+    grades_released_at: Optional[datetime] = None
+    # not_finished | grading | awaiting_approval | released
+    results_status: str = "not_finished"
 
     model_config = ConfigDict(from_attributes=True)
 

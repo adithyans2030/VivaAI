@@ -6,9 +6,9 @@ import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import TurnAudio from "@/components/TurnAudio";
 import ProctoringPanel from "@/components/teacher/ProctoringPanel";
-import { ErrorBanner, FlagBadge, StatusBadge, card, fieldClass } from "@/components/teacher/shared";
+import { ErrorBanner, FlagBadge, ResultsBadge, StatusBadge, card, fieldClass } from "@/components/teacher/shared";
 import { errorText, formatDateTime, formatScore, isFinished } from "@/lib/teacher";
-import { ArrowLeft, Download, Edit3, GraduationCap, Info, Save, ShieldAlert, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Download, Edit3, GraduationCap, Info, Save, ShieldAlert, X } from "lucide-react";
 
 export default function SessionDetail() {
   const { id = "" } = useParams<{ id: string }>();
@@ -27,6 +27,7 @@ export default function SessionDetail() {
   const [overrideFlag, setOverrideFlag] = useState<AuthenticityLevel>("low");
   const [overrideReason, setOverrideReason] = useState("");
   const [isSendingGrade, setIsSendingGrade] = useState(false);
+  const [isReleasing, setIsReleasing] = useState(false);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -105,6 +106,22 @@ export default function SessionDetail() {
     }
   };
 
+  const releaseResults = async () => {
+    if (!session) return;
+    setIsReleasing(true);
+    setActionError(null);
+    try {
+      const result = await api.releaseResults(session.id);
+      setSession({ ...session, results_status: result.results_status, grades_released_at: result.grades_released_at });
+      // A viva from Moodle has its score sent in the background; show the outcome once it has had time to land.
+      if (session.lti_resource_link_id) setTimeout(() => void load(), 3000);
+    } catch (err) {
+      setActionError(`Could not release the results: ${errorText(err)}`);
+    } finally {
+      setIsReleasing(false);
+    }
+  };
+
   const exportAs = (format: "csv" | "pdf") =>
     void api.downloadSessionExport(id, format).catch((err) => setActionError(`Export ${format.toUpperCase()} failed: ${errorText(err)}`));
 
@@ -140,6 +157,7 @@ export default function SessionDetail() {
                 </p>
                 <div className="flex flex-wrap gap-2 mt-3">
                   <StatusBadge status={session.status} />
+                  <ResultsBadge session={session} />
                   <FlagBadge session={session} />
                 </div>
               </div>
@@ -205,6 +223,37 @@ export default function SessionDetail() {
             )}
           </section>
 
+          {isFinished(session) && session.results_status && session.results_status !== "not_finished" && (
+            <section className={`${card} p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+              <div className="flex items-start gap-3">
+                <CheckCircle2
+                  className={`w-5 h-5 mt-0.5 shrink-0 ${
+                    session.results_status === "released" ? "text-emerald-500" : "text-[var(--accent-primary)]"
+                  }`}
+                />
+                <div className="space-y-0.5">
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">Results for the student</div>
+                  <div className="text-xs text-[var(--text-secondary)]">
+                    {session.results_status === "grading"
+                      ? "Still being graded. The student sees nothing yet; you can release the results once grading finishes."
+                      : session.results_status === "awaiting_approval"
+                        ? "Graded and waiting for you. The student sees their score and feedback only after you release them."
+                        : `Released${session.grades_released_at ? ` ${formatDateTime(session.grades_released_at)}` : ""}. The student can see their score and feedback; any override you make is shown to them straight away.`}
+                  </div>
+                </div>
+              </div>
+              {session.results_status === "grading" ? (
+                <Button size="sm" variant="outline" onClick={() => void load()}>
+                  Refresh
+                </Button>
+              ) : session.results_status === "awaiting_approval" ? (
+                <Button size="sm" onClick={releaseResults} isLoading={isReleasing}>
+                  Release results
+                </Button>
+              ) : null}
+            </section>
+          )}
+
           {session.lti_resource_link_id && (
             <section className={`${card} p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
               <div className="flex items-start gap-3">
@@ -216,10 +265,10 @@ export default function SessionDetail() {
                       <span className="text-[var(--error-text)]">Not sent: {session.lti_grade_error}</span>
                     ) : session.lti_grade_synced_at ? (
                       `Score sent ${formatDateTime(session.lti_grade_synced_at)}. Overrides are sent automatically.`
-                    ) : isFinished(session) ? (
+                    ) : session.results_status === "released" ? (
                       "Not sent yet."
                     ) : (
-                      "The score is sent when the viva is completed."
+                      "The score is sent when you release the results."
                     )}
                   </div>
                 </div>
@@ -229,7 +278,7 @@ export default function SessionDetail() {
                 variant="outline"
                 onClick={sendGrade}
                 isLoading={isSendingGrade}
-                disabled={!isFinished(session) || session.total_score == null}
+                disabled={session.results_status !== "released" || session.total_score == null}
               >
                 {session.lti_grade_synced_at ? "Send again" : "Send to Moodle"}
               </Button>

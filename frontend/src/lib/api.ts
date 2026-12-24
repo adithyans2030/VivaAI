@@ -123,6 +123,24 @@ export interface DocumentItem {
   error_message?: string;
 }
 
+/**
+ * Where a viva's results stand. A finished viva is graded in the background, then waits for the
+ * teacher to approve it; only released results (score, feedback, rubric) are shown to the student.
+ */
+export type ResultsStatus = "not_finished" | "grading" | "awaiting_approval" | "released";
+
+export interface ReleaseResult {
+  session_id: string;
+  results_status: ResultsStatus;
+  grades_released_at: string | null;
+}
+
+export interface SubjectReleaseResult {
+  subject_id: string;
+  released: number;
+  still_grading: number;
+}
+
 export interface OverrideResult {
   message: string;
   updated_session_score: number | null;
@@ -187,6 +205,9 @@ export interface VivaSession {
   lti_resource_link_id?: string | null;
   lti_grade_synced_at?: string | null;
   lti_grade_error?: string | null;
+  /** When the teacher approved the results; until then a student sees no score or feedback. */
+  grades_released_at?: string | null;
+  results_status?: ResultsStatus;
   created_at: string;
   turns?: Turn[];
   student_name?: string;
@@ -651,6 +672,16 @@ class ApiClient {
       method: "POST",
       body: JSON.stringify(data),
     });
+  }
+
+  /** Approve a graded viva's results so the student can see them (and Moodle gets the score). */
+  async releaseResults(sessionId: string): Promise<ReleaseResult> {
+    return this.request<ReleaseResult>(`/reports/sessions/${sessionId}/release`, { method: "POST" });
+  }
+
+  /** Approve every graded viva in a subject that is waiting for approval. */
+  async releaseSubjectResults(subjectId: string): Promise<SubjectReleaseResult> {
+    return this.request<SubjectReleaseResult>(`/reports/subjects/${subjectId}/release`, { method: "POST" });
   }
 
   /** Authenticated binary download (the session cookie goes with it). */

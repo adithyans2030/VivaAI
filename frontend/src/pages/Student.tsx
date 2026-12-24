@@ -598,13 +598,14 @@ export default function StudentVivaPage() {
                 {examinerState === "completed" ? (
                   <div className="p-4 rounded-xl bg-[var(--bg-card-subtle)] border border-[var(--border-default)] space-y-3">
                     <p className="text-sm text-[var(--text-secondary)]">
-                      Your viva is complete. Your teacher will review the recording, transcript and scores.
+                      Your viva is complete. Your teacher will review it; your score and feedback appear on your
+                      dashboard once they approve them.
                     </p>
                     <div className="flex flex-wrap gap-2">
                       {session && (
                         <Button size="sm" onClick={() => navigate(`/student/results/${session.id}`)}>
                           <FileText className="w-3.5 h-3.5" />
-                          See your results
+                          See your answers
                         </Button>
                       )}
                       <Button size="sm" variant="outline" onClick={backToDashboard}>

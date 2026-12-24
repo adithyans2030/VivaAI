@@ -98,9 +98,34 @@ class VivaSession(Base):
     # Teacher review & overrides
     teacher_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     final_report: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    # Set when a teacher approves the results. Until then the student sees no score, feedback or
+    # rubric, and nothing is sent to Moodle. Released by None: released before approval existed.
+    grades_released_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    grades_released_by: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+    @property
+    def results_status(self) -> str:
+        """not_finished | grading | awaiting_approval | released.
+
+        A finished viva is graded in the background; its final report is written once every answer has
+        a grade, and only then can a teacher approve the results for the student to see.
+        """
+        if self.status != SessionStatus.COMPLETED:
+            return "not_finished"
+        if self.final_report is None:
+            return "grading"
+        if self.grades_released_at is None:
+            return "awaiting_approval"
+        return "released"
+
+    @property
+    def grades_released(self) -> bool:
+        return self.grades_released_at is not None
 
     # Relationships
-    student: Mapped["User"] = relationship("User", back_populates="viva_sessions")
+    student: Mapped["User"] = relationship("User", back_populates="viva_sessions", foreign_keys=[student_id])
     subject: Mapped["Subject"] = relationship("Subject", back_populates="sessions")
     turns: Mapped[List["Turn"]] = relationship(
         "Turn",

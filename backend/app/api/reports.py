@@ -3,17 +3,19 @@
 import asyncio
 import csv
 import io
-from typing import Annotated, Any, Dict
+from datetime import datetime, timezone
+from typing import Annotated, Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.api.deps import ensure_session_access, get_current_user, require_role
+from app.api.deps import ensure_session_access, ensure_subject_owner, get_current_user, require_role
 from app.core.database import get_db
 from app.models.audit import AuditLog, ScoreOverride
 from app.models.session import AuthenticityLikelihood, SessionStatus, VivaSession
+from app.models.subject import Subject
 from app.models.turn import Turn
 from app.models.user import User, UserRole
 from app.schemas.report import (
@@ -26,6 +28,7 @@ from app.services.bloom import level_label
 from app.services.lti import schedule_grade_sync
 from app.services.proctoring_monitor import coverage_text
 from app.services.report_pdf import build_session_pdf
+from app.services.student_view import withheld_total, withheld_turn_fields
 from app.services.syllabus import parse_units, unit_cell
 
 router = APIRouter(prefix="/reports", tags=["reports"])
@@ -80,11 +83,16 @@ async def get_session_report(
         teacher_notes=session.teacher_notes,
         turns=[TurnResponse.model_validate(t) for t in session.turns],
         analytics=session.final_report or {},
+        grades_released_at=session.grades_released_at,
+        results_status=session.results_status,
     )
     if current_user.role == UserRole.STUDENT:
-        # Same rule as GET /sessions/{id}: the authenticity analysis and teacher notes are teacher-only.
+        # Same rule as GET /sessions/{id}: the authenticity analysis and teacher notes are teacher-only,
+        # and the score, rubric and feedback wait for the teacher to release the results.
+        released = session.grades_released
         report = report.model_copy(
             update={
+                "total_score": withheld_total(report.total_score, released),
                 "authenticity_likelihood": AuthenticityLikelihood.UNKNOWN,
                 "authenticity_confidence": None,
                 "authenticity_reasons": [],
@@ -97,6 +105,7 @@ async def get_session_report(
                             "authenticity_confidence": None,
                             "authenticity_reasons": None,
                             "word_timestamps": None,
+                            **withheld_turn_fields(released),
                         }
                     )
                     for t in report.turns
@@ -210,8 +219,10 @@ async def override_score_or_flag(
     )
     db.add(audit)
     await db.flush()
-    if session.lti_resource_link_id and session.status == SessionStatus.COMPLETED:
-        # Commit first: the Moodle sync runs in its own transaction and must see the new score.
+    if session.lti_resource_link_id and session.grades_released:
+        # Released results are already in Moodle, so the change follows them there. (Before release,
+        # the score goes to Moodle when the teacher releases it.) Commit first: the Moodle sync runs
+        # in its own transaction and must see the new score.
         await db.commit()
         schedule_grade_sync(session.id)
 
@@ -220,6 +231,101 @@ async def override_score_or_flag(
         "updated_session_score": session.total_score,
         "updated_session_flag": session.overall_authenticity_likelihood,
     }
+
+
+def _release(session: VivaSession, teacher: User, db: AsyncSession) -> None:
+    """Mark a graded viva's results as released, with an audit entry. The caller commits."""
+    session.grades_released_at = datetime.now(timezone.utc)
+    session.grades_released_by = teacher.id
+    db.add(
+        AuditLog(
+            user_id=teacher.id,
+            action="GRADES_RELEASED",
+            entity_type="viva_session",
+            entity_id=session.id,
+            previous_state={"results_status": "awaiting_approval"},
+            new_state={"results_status": "released", "total_score": session.total_score},
+            reason="Teacher approved the results for the student",
+        )
+    )
+
+
+@router.post("/sessions/{session_id}/release")
+async def release_results(
+    session_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    teacher: Annotated[User, Depends(require_role([UserRole.TEACHER, UserRole.ADMIN]))],
+) -> Dict[str, Any]:
+    """Approve a viva's results: the student can then see the score and feedback, and a viva started
+    from Moodle has its score sent to the gradebook. Releasing twice changes nothing."""
+    session = (await db.execute(select(VivaSession).where(VivaSession.id == session_id))).scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Session with id '{session_id}' not found")
+    await ensure_session_access(db, teacher, session)
+
+    state = session.results_status
+    if state == "not_finished":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail="This viva was not finished, so it has no results."
+        )
+    if state == "grading":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This viva is still being graded. Its results can be released once grading finishes.",
+        )
+    if state == "awaiting_approval":
+        _release(session, teacher, db)
+        await db.commit()
+        if session.lti_resource_link_id:
+            schedule_grade_sync(session.id)
+    return {
+        "session_id": session.id,
+        "results_status": session.results_status,
+        "grades_released_at": session.grades_released_at,
+    }
+
+
+@router.post("/subjects/{subject_id}/release")
+async def release_subject_results(
+    subject_id: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    teacher: Annotated[User, Depends(require_role([UserRole.TEACHER, UserRole.ADMIN]))],
+) -> Dict[str, Any]:
+    """Approve the results of every graded viva in a subject that is waiting for approval.
+
+    Vivas still being graded are left alone and counted, so the teacher can release them later.
+    """
+    subject = await db.get(Subject, subject_id)
+    if not subject:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Subject with id '{subject_id}' not found")
+    ensure_subject_owner(teacher, subject)
+
+    finished = (
+        (
+            await db.execute(
+                select(VivaSession).where(
+                    VivaSession.subject_id == subject_id,
+                    VivaSession.status == SessionStatus.COMPLETED,
+                    VivaSession.grades_released_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    released: List[str] = []
+    still_grading = 0
+    for session in finished:
+        if session.results_status == "awaiting_approval":
+            _release(session, teacher, db)
+            released.append(session.id)
+        else:
+            still_grading += 1
+    await db.commit()
+    for session in finished:
+        if session.id in released and session.lti_resource_link_id:
+            schedule_grade_sync(session.id)
+    return {"subject_id": subject_id, "released": len(released), "still_grading": still_grading}
 
 
 def _proctoring_label(session: VivaSession) -> str:

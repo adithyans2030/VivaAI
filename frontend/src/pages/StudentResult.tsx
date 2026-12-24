@@ -2,8 +2,8 @@ import { Link, useParams } from "react-router";
 import { useEffect, useState } from "react";
 import { api, Turn, VivaSession } from "@/lib/api";
 import { card } from "@/components/teacher/shared";
-import { errorText, formatDate, scoreTone } from "@/lib/teacher";
-import { ArrowLeft } from "lucide-react";
+import { errorText, formatDate, resultsPending, scoreTone } from "@/lib/teacher";
+import { ArrowLeft, Clock } from "lucide-react";
 
 const RUBRIC: { key: "correctness" | "completeness" | "clarity" | "depth"; label: string }[] = [
   { key: "correctness", label: "Correctness" },
@@ -27,7 +27,7 @@ function RubricBar({ label, value }: { label: string; value: number }) {
   );
 }
 
-function QuestionCard({ turn, index }: { turn: Turn; index: number }) {
+function QuestionCard({ turn, index, pending }: { turn: Turn; index: number; pending: boolean }) {
   const warmup = turn.question_type === "warmup";
   const rubric = turn.rubric_breakdown;
   return (
@@ -41,7 +41,7 @@ function QuestionCard({ turn, index }: { turn: Turn; index: number }) {
           <p className="text-[15px] text-[var(--text-primary)] leading-relaxed">{turn.question_text}</p>
         </div>
         <div className={`font-editorial text-xl shrink-0 ${warmup ? "text-[var(--text-muted)] text-sm" : scoreTone(turn.score_0_10)}`}>
-          {warmup ? "Not scored" : turn.score_0_10 != null ? `${turn.score_0_10}/10` : "—"}
+          {warmup ? "Not scored" : pending ? "Pending" : turn.score_0_10 != null ? `${turn.score_0_10}/10` : "—"}
         </div>
       </div>
 
@@ -83,7 +83,7 @@ function QuestionCard({ turn, index }: { turn: Turn; index: number }) {
   );
 }
 
-/** A student's own viva: overall score and feedback for each question. */
+/** A student's own viva: overall score and feedback for each question, once the teacher has released them. */
 export default function StudentResultPage() {
   const { id = "" } = useParams<{ id: string }>();
   const [session, setSession] = useState<VivaSession | null>(null);
@@ -101,6 +101,8 @@ export default function StudentResultPage() {
   }, [id]);
 
   const turns = [...(session?.turns ?? [])].sort((a, b) => a.turn_number - b.turn_number);
+  // Finished but not yet released by the teacher: answers only, no score or feedback.
+  const pending = !!session && resultsPending(session);
   // Warm-up turns are not numbered, so "Question 1" is the first scored question.
   const questionNumbers = turns.map((_, i) => turns.slice(0, i + 1).filter((t) => t.question_type !== "warmup").length);
 
@@ -130,11 +132,23 @@ export default function StudentResultPage() {
             </div>
             <div className="sm:text-right">
               <div className="text-[11px] text-[var(--text-muted)]">Overall score</div>
-              <div className={`font-editorial text-4xl ${scoreTone(session.total_score)}`}>
-                {session.total_score != null ? `${session.total_score}/10` : "—"}
-              </div>
+              {pending ? (
+                <div className="font-editorial text-xl text-[var(--text-muted)]">Awaiting review</div>
+              ) : (
+                <div className={`font-editorial text-4xl ${scoreTone(session.total_score)}`}>
+                  {session.total_score != null ? `${session.total_score}/10` : "—"}
+                </div>
+              )}
             </div>
           </header>
+
+          {pending && (
+            <p className={`${card} p-4 text-sm text-[var(--text-secondary)] flex items-start gap-2`}>
+              <Clock className="w-4 h-4 mt-0.5 shrink-0 text-[var(--accent-primary)]" />
+              Your teacher is reviewing this viva. Your score and feedback will appear here once they approve them.
+              Meanwhile you can read back your answers.
+            </p>
+          )}
 
           {session.status !== "completed" && (
             <p className={`${card} p-4 text-sm text-[var(--text-secondary)]`}>
@@ -147,7 +161,7 @@ export default function StudentResultPage() {
           ) : (
             <ol className="space-y-4">
               {turns.map((t, i) => (
-                <QuestionCard key={t.id} turn={t} index={questionNumbers[i]} />
+                <QuestionCard key={t.id} turn={t} index={questionNumbers[i]} pending={pending} />
               ))}
             </ol>
           )}

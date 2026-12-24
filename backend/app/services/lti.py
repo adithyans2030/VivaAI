@@ -669,6 +669,8 @@ async def _send_grade(db: AsyncSession, session: VivaSession) -> None:
         raise LtiError("This viva was not started from Moodle.", 409)
     if session.total_score is None:
         raise LtiError("This viva has no score yet.", 409)
+    if session.grades_released_at is None:
+        raise LtiError("Release the results first: Moodle gets the score once you approve it.", 409)
     link = (
         await db.execute(select(LtiResourceLink).where(LtiResourceLink.id == session.lti_resource_link_id))
     ).scalar_one_or_none()

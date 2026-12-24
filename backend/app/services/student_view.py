@@ -1,10 +1,11 @@
 """What students may see of their own vivas.
 
-Scores, rubric and feedback are theirs to see. The advisory authenticity analysis, the proctoring summary
-and teacher notes are for teachers only: they are signals to support a teacher's judgement, not results to show a student.
+Scores, rubric and feedback are theirs to see once a teacher has approved (released) the results; until
+then they are withheld. The advisory authenticity analysis, the proctoring summary and teacher notes are
+for teachers only: they are signals to support a teacher's judgement, not results to show a student.
 """
 
-from typing import Any, Dict, TypeVar
+from typing import Any, Dict, Optional, TypeVar
 
 from app.models.session import AuthenticityLikelihood
 from app.schemas.session import SessionListItem
@@ -12,9 +13,27 @@ from app.schemas.session import SessionListItem
 S = TypeVar("S", bound=SessionListItem)
 
 
+# What a student sees of one answer before the results are released.
+WITHHELD_TURN_FIELDS: Dict[str, Any] = {"score_0_10": None, "rubric_breakdown": None, "feedback": None}
+
+
+def withheld_turn_fields(released: bool) -> Dict[str, Any]:
+    """Turn fields to blank for a student: the grade and feedback until the results are released."""
+    return {} if released else dict(WITHHELD_TURN_FIELDS)
+
+
+def withheld_total(total: Optional[float], released: bool) -> Optional[float]:
+    return total if released else None
+
+
 def for_student(session: S) -> S:
-    """Copy of a session response with teacher-only fields removed (works for list items and details)."""
+    """Copy of a session response with teacher-only fields removed (works for list items and details).
+
+    Before the teacher releases the results, the score, rubric and feedback are removed as well.
+    """
+    released = session.grades_released_at is not None
     update: Dict[str, Any] = {
+        "total_score": withheld_total(session.total_score, released),
         "overall_authenticity_likelihood": AuthenticityLikelihood.UNKNOWN,
         "overall_authenticity_confidence": None,
         "overall_authenticity_reasons": None,
@@ -35,6 +54,7 @@ def for_student(session: S) -> S:
                     "authenticity_confidence": None,
                     "authenticity_reasons": None,
                     "word_timestamps": None,
+                    **withheld_turn_fields(released),
                 }
             )
             for t in session.turns

@@ -46,6 +46,10 @@ class SessionResponse(BaseModel):
     lti_resource_link_id: Optional[str] = None
     lti_grade_synced_at: Optional[datetime] = None
     lti_grade_error: Optional[str] = None
+    # Teacher approval: until results are released the student sees no score, feedback or rubric.
+    grades_released_at: Optional[datetime] = None
+    # not_finished | grading | awaiting_approval | released
+    results_status: str = "not_finished"
     created_at: datetime
     updated_at: datetime
 

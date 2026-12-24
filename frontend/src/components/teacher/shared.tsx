@@ -22,6 +22,18 @@ export function StatusBadge({ status }: { status: VivaSession["status"] }) {
   return <span className={`${pill} ${tone[t]}`}>{label}</span>;
 }
 
+/** Where a finished viva's results stand: being graded, waiting for approval, or released to the student. */
+export function ResultsBadge({ session }: { session: Pick<VivaSession, "status" | "results_status"> }) {
+  if (!isFinished(session) || !session.results_status || session.results_status === "not_finished") return null;
+  const map: Record<"grading" | "awaiting_approval" | "released", [string, keyof typeof tone]> = {
+    grading: ["Grading", "info"],
+    awaiting_approval: ["To approve", "warn"],
+    released: ["Released", "good"],
+  };
+  const [label, t] = map[session.results_status];
+  return <span className={`${pill} ${tone[t]}`}>{label}</span>;
+}
+
 /** Advisory flag. Unfinished or unassessed sessions are shown neutrally, never as a red alert. */
 export function FlagBadge({ session }: { session: Pick<VivaSession, "status" | "overall_authenticity_likelihood"> }) {
   const level = session.overall_authenticity_likelihood;

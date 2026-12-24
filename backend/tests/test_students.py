@@ -1,5 +1,7 @@
 """Register numbers, class-list import, first-login password change, roster, and the student's view of results."""
 
+from datetime import datetime, timezone
+
 import pytest
 from httpx import AsyncClient
 
@@ -149,6 +151,7 @@ async def graded_session(db_session, teacher_user: User, student_user: User) -> 
         overall_authenticity_reasons=["Answer closely matches the notes"],
         teacher_notes="Discuss in class",
         final_report={"authenticity": {"likelihood": "high"}},
+        grades_released_at=datetime.now(timezone.utc),  # the teacher has approved the results
     )
     db_session.add(session)
     db_session.add(

@@ -288,7 +288,9 @@ async def export_user_data(
                 "session_id": s.id,
                 "subject_name": s.subject.name if s.subject else None,
                 "status": s.status.value,
-                "total_score": s.total_score,
+                # Scores and feedback appear once the teacher has released the results.
+                "results_status": s.results_status,
+                "total_score": s.total_score if s.grades_released else None,
                 "authenticity_likelihood": s.overall_authenticity_likelihood.value
                 if s.overall_authenticity_likelihood
                 else None,
@@ -299,8 +301,8 @@ async def export_user_data(
                         "topic": t.topic,
                         "question_text": t.question_text,
                         "transcript": t.transcript,
-                        "score_0_10": t.score_0_10,
-                        "feedback": t.feedback,
+                        "score_0_10": t.score_0_10 if s.grades_released else None,
+                        "feedback": t.feedback if s.grades_released else None,
                     }
                     for t in s.turns
                 ],

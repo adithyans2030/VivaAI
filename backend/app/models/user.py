@@ -48,4 +48,6 @@ class User(Base):
         "VivaSession",
         back_populates="student",
         cascade="all, delete-orphan",
+        # A viva also names the teacher who released its results; this is the student's own vivas.
+        foreign_keys="VivaSession.student_id",
     )

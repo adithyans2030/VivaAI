@@ -2,6 +2,7 @@
 
 import json
 import time
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlsplit
 
@@ -446,7 +447,13 @@ async def test_students_cannot_use_content_selection(client: AsyncClient, moodle
 
 
 async def _completed_lti_session(
-    client: AsyncClient, moodle: FakeMoodle, db: AsyncSession, teacher: User, score: Optional[float], **claims: Any
+    client: AsyncClient,
+    moodle: FakeMoodle,
+    db: AsyncSession,
+    teacher: User,
+    score: Optional[float],
+    released: bool = True,
+    **claims: Any,
 ) -> VivaSession:
     subject = await _subject(db, teacher)
     launch = _query(await _launch(client, moodle, **{lti.LTI + "custom": {"subject_id": subject.id}, **claims}))
@@ -456,6 +463,9 @@ async def _completed_lti_session(
     session = (await db.execute(select(VivaSession).where(VivaSession.id == created.json()["id"]))).scalar_one()
     session.status = SessionStatus.COMPLETED
     session.total_score = score
+    session.final_report = {"total_score": score}  # graded
+    if released:
+        session.grades_released_at = datetime.now(timezone.utc)
     await db.commit()
     return session
 
@@ -487,6 +497,17 @@ async def test_teacher_sends_grade_to_moodle(
     body = json.loads(score_req.content)
     assert body["userId"] == "42" and body["scoreGiven"] == 7.5 and body["scoreMaximum"] == 10
     assert body["gradingProgress"] == "FullyGraded"
+
+
+async def test_unreleased_results_are_not_sent_to_moodle(
+    client: AsyncClient, moodle: FakeMoodle, db_session: AsyncSession, teacher_user: User
+) -> None:
+    session = await _completed_lti_session(client, moodle, db_session, teacher_user, 7.5, released=False)
+    res = await client.post(f"{API}/lti/sessions/{session.id}/grade", headers=_bearer(teacher_user))
+    assert res.status_code == 200
+    assert res.json()["synced_at"] is None
+    assert "Release the results first" in res.json()["error"]
+    assert not any("/scores" in str(r.url) for r in moodle.requests)
 
 
 async def test_score_in_the_same_second_is_retried(

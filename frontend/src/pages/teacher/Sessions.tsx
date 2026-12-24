@@ -2,14 +2,24 @@ import { Link, useSearchParams } from "react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, Subject, VivaSession } from "@/lib/api";
 import Button from "@/components/ui/Button";
-import { ErrorBanner, FlagBadge, PageHeader, ProctorBadge, StatusBadge, card, fieldClass } from "@/components/teacher/shared";
-import { errorText, formatDateTime, formatScore, isFinished, needsReview, studentLabel } from "@/lib/teacher";
-import { ChevronRight, RefreshCw, Search, X } from "lucide-react";
+import {
+  ErrorBanner,
+  FlagBadge,
+  PageHeader,
+  ProctorBadge,
+  ResultsBadge,
+  StatusBadge,
+  card,
+  fieldClass,
+} from "@/components/teacher/shared";
+import { awaitingApproval, errorText, formatDateTime, formatScore, isFinished, needsReview, studentLabel } from "@/lib/teacher";
+import { CheckCircle2, ChevronRight, RefreshCw, Search, X } from "lucide-react";
 
-type StatusFilter = "all" | "completed" | "unfinished" | "review";
+type StatusFilter = "all" | "completed" | "approve" | "unfinished" | "review";
 
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "completed", label: "Completed" },
+  { value: "approve", label: "To approve" },
   { value: "review", label: "Needs review" },
   { value: "unfinished", label: "Unfinished" },
   { value: "all", label: "All" },
@@ -32,6 +42,12 @@ export default function TeacherSessionsPage() {
   const urlFilter = searchParams.get("filter");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(isStatusFilter(urlFilter) ? urlFilter : "completed");
   const studentId = searchParams.get("student");
+
+  // Releasing every graded viva of the selected subject: asked once, then confirmed.
+  const [confirmRelease, setConfirmRelease] = useState(false);
+  const [isReleasing, setIsReleasing] = useState(false);
+  const [releaseMessage, setReleaseMessage] = useState<string | null>(null);
+  const [releaseError, setReleaseError] = useState<string | null>(null);
 
   const clearStudent = () => {
     const next = new URLSearchParams(searchParams);
@@ -67,11 +83,39 @@ export default function TeacherSessionsPage() {
     () => ({
       all: scoped.length,
       completed: scoped.filter(isFinished).length,
+      approve: scoped.filter(awaitingApproval).length,
       unfinished: scoped.filter((s) => !isFinished(s)).length,
       review: scoped.filter(needsReview).length,
     }),
     [scoped]
   );
+
+  const selectedSubject = subjects.find((s) => s.id === subjectId);
+  // Counted over the whole subject (not the search or student filter): the release covers all of them.
+  const toApproveInSubject = selectedSubject
+    ? sessions.filter((s) => s.subject_id === selectedSubject.id && awaitingApproval(s)).length
+    : 0;
+
+  const releaseSubject = async () => {
+    if (!selectedSubject) return;
+    setIsReleasing(true);
+    setReleaseError(null);
+    try {
+      const result = await api.releaseSubjectResults(selectedSubject.id);
+      const grading = result.still_grading
+        ? ` ${result.still_grading} still being graded; release ${result.still_grading === 1 ? "it" : "them"} once grading finishes.`
+        : "";
+      setReleaseMessage(
+        `Released ${result.released} result${result.released === 1 ? "" : "s"} in ${selectedSubject.name}.${grading}`
+      );
+      setConfirmRelease(false);
+      await loadData();
+    } catch (err) {
+      setReleaseError(`Could not release the results: ${errorText(err)}`);
+    } finally {
+      setIsReleasing(false);
+    }
+  };
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -79,6 +123,7 @@ export default function TeacherSessionsPage() {
       .filter((s) => subjectId === "all" || s.subject_id === subjectId)
       .filter((s) => {
         if (statusFilter === "completed") return isFinished(s);
+        if (statusFilter === "approve") return awaitingApproval(s);
         if (statusFilter === "unfinished") return !isFinished(s);
         if (statusFilter === "review") return needsReview(s);
         return true;
@@ -139,7 +184,15 @@ export default function TeacherSessionsPage() {
           </label>
           <label className="sm:w-64">
             <span className="sr-only">Subject</span>
-            <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={fieldClass}>
+            <select
+              value={subjectId}
+              onChange={(e) => {
+                setSubjectId(e.target.value);
+                setConfirmRelease(false);
+                setReleaseMessage(null);
+              }}
+              className={fieldClass}
+            >
               <option value="all">All subjects</option>
               {subjects.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -184,6 +237,57 @@ export default function TeacherSessionsPage() {
         </div>
       </div>
 
+      {releaseError && <ErrorBanner message={releaseError} onDismiss={() => setReleaseError(null)} />}
+      {releaseMessage && (
+        <div className={`${card} p-4 flex items-center gap-2 text-sm text-[var(--text-secondary)]`} role="status">
+          <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+          {releaseMessage}
+        </div>
+      )}
+      {selectedSubject && toApproveInSubject > 0 && (
+        <div className={`${card} p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
+          <p className="text-sm text-[var(--text-secondary)]">
+            {confirmRelease ? (
+              <>
+                Release {toApproveInSubject} result{toApproveInSubject === 1 ? "" : "s"} in {selectedSubject.name}? Students
+                will see their scores and feedback straight away
+                {sessions.some((s) => s.subject_id === selectedSubject.id && s.lti_resource_link_id)
+                  ? ", and Moodle gets the scores"
+                  : ""}
+                .
+              </>
+            ) : (
+              <>
+                <strong className="text-[var(--text-primary)]">{toApproveInSubject}</strong> graded viva
+                {toApproveInSubject === 1 ? " is" : "s are"} waiting for your approval in {selectedSubject.name}. Students
+                see their results only after you release them.
+              </>
+            )}
+          </p>
+          <div className="flex gap-2 shrink-0">
+            {confirmRelease ? (
+              <>
+                <Button size="sm" variant="outline" onClick={() => setConfirmRelease(false)} disabled={isReleasing}>
+                  Cancel
+                </Button>
+                <Button size="sm" onClick={releaseSubject} isLoading={isReleasing}>
+                  Release {toApproveInSubject}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button size="sm" variant="outline" onClick={() => setStatusFilter("approve")}>
+                  Review first
+                </Button>
+                <Button size="sm" onClick={() => setConfirmRelease(true)}>
+                  Release all
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* List */}
       {isLoading && sessions.length === 0 ? (
         <div className="space-y-2" role="status" aria-label="Loading sessions">
@@ -222,12 +326,14 @@ export default function TeacherSessionsPage() {
                   </div>
                   <div className="flex flex-wrap sm:hidden gap-1.5 mt-1.5">
                     <StatusBadge status={s.status} />
+                    <ResultsBadge session={s} />
                     <FlagBadge session={s} />
                     <ProctorBadge session={s} />
                   </div>
                 </div>
                 <div className="hidden sm:flex flex-wrap justify-end items-center gap-2">
                   <StatusBadge status={s.status} />
+                  <ResultsBadge session={s} />
                   <FlagBadge session={s} />
                   <ProctorBadge session={s} />
                 </div>

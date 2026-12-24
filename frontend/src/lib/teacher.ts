@@ -5,6 +5,13 @@ export const errorText = (err: unknown, fallback = "Server error") => (err insta
 
 export const isFinished = (s: Pick<VivaSession, "status">) => s.status === "completed";
 
+/** A finished viva whose results the student can't see yet: still being graded, or waiting for the teacher. */
+export const resultsPending = (s: Pick<VivaSession, "status" | "results_status">) =>
+  isFinished(s) && !!s.results_status && s.results_status !== "released";
+
+/** Graded and waiting for the teacher to release the results to the student. */
+export const awaitingApproval = (s: Pick<VivaSession, "results_status">) => s.results_status === "awaiting_approval";
+
 /** Proctoring noticed something worth checking (several minor events, or one serious one). */
 export const proctoringFlagged = (s: Pick<VivaSession, "proctoring_concern">) =>
   s.proctoring_concern === "medium" || s.proctoring_concern === "high";

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, Subject, User, VivaSession } from "@/lib/api";
 import Button from "@/components/ui/Button";
 import { card } from "@/components/teacher/shared";
-import { errorText, formatDate, isFinished, scoreTone } from "@/lib/teacher";
+import { errorText, formatDate, isFinished, resultsPending, scoreTone } from "@/lib/teacher";
 import { AlertCircle, ChevronRight, FileText, Mic, RefreshCw, ShieldCheck } from "lucide-react";
 
 interface Props {
@@ -152,7 +152,7 @@ export default function StudentHome({ subjects, subjectsError, onRetry, onStart,
           </div>
         ) : completed.length === 0 ? (
           <div className={`${card} p-8 text-center text-sm text-[var(--text-muted)]`}>
-            No results yet. When you finish a viva, your score and feedback will appear here.
+            No results yet. When you finish a viva and your teacher approves it, your score and feedback will appear here.
           </div>
         ) : (
           <ul className={`${card} divide-y divide-[var(--border-default)] overflow-hidden`}>
@@ -172,10 +172,16 @@ export default function StudentHome({ subjects, subjectsError, onRetry, onStart,
                       {formatDate(s.created_at)}
                     </div>
                   </div>
-                  <div className={`font-editorial text-lg ${scoreTone(s.total_score)}`}>
-                    {s.total_score != null ? `${s.total_score}/10` : "—"}
-                  </div>
-                  <span className="hidden sm:inline text-xs font-semibold text-[var(--accent-primary)]">View feedback</span>
+                  {resultsPending(s) ? (
+                    <span className="text-xs font-semibold text-[var(--text-muted)] whitespace-nowrap">Awaiting review</span>
+                  ) : (
+                    <div className={`font-editorial text-lg ${scoreTone(s.total_score)}`}>
+                      {s.total_score != null ? `${s.total_score}/10` : "—"}
+                    </div>
+                  )}
+                  <span className="hidden sm:inline text-xs font-semibold text-[var(--accent-primary)]">
+                    {resultsPending(s) ? "View answers" : "View feedback"}
+                  </span>
                   <ChevronRight className="w-4 h-4 text-[var(--text-muted)] shrink-0" />
                 </Link>
               </li>
