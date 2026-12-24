@@ -22,6 +22,7 @@ from app.schemas.report import (
     SessionReport,
     TeacherNoteUpdate,
     TeacherOverrideRequest,
+    WithdrawReleaseRequest,
 )
 from app.schemas.turn import TurnResponse
 from app.services.bloom import level_label
@@ -282,6 +283,52 @@ async def release_results(
         "session_id": session.id,
         "results_status": session.results_status,
         "grades_released_at": session.grades_released_at,
+    }
+
+
+@router.post("/sessions/{session_id}/withdraw")
+async def withdraw_results(
+    session_id: str,
+    payload: WithdrawReleaseRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    teacher: Annotated[User, Depends(require_role([UserRole.TEACHER, UserRole.ADMIN]))],
+) -> Dict[str, Any]:
+    """Take released results back: the student no longer sees the score or feedback until they are
+    released again. Withdrawing results that are not released changes nothing.
+
+    A score already sent to Moodle stays in Moodle's gradebook (VivaIQ does not remove it); the
+    response says so, and releasing again sends the current score.
+    """
+    session = (await db.execute(select(VivaSession).where(VivaSession.id == session_id))).scalar_one_or_none()
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Session with id '{session_id}' not found")
+    await ensure_session_access(db, teacher, session)
+
+    if session.grades_released:
+        released_at = session.grades_released_at
+        session.grades_released_at = None
+        session.grades_released_by = None
+        db.add(
+            AuditLog(
+                user_id=teacher.id,
+                action="GRADES_WITHDRAWN",
+                entity_type="viva_session",
+                entity_id=session.id,
+                previous_state={
+                    "results_status": "released",
+                    "released_at": released_at.isoformat() if released_at else None,
+                },
+                new_state={"results_status": "awaiting_approval"},
+                reason=payload.reason,
+            )
+        )
+        await db.commit()
+    return {
+        "session_id": session.id,
+        "results_status": session.results_status,
+        "grades_released_at": session.grades_released_at,
+        # When Moodle received the score; it is still there and has to be removed in Moodle.
+        "moodle_grade_sent_at": session.lti_grade_synced_at if session.lti_resource_link_id else None,
     }
 
 

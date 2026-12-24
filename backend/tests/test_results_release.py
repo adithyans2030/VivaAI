@@ -219,3 +219,81 @@ async def _set_link(db: AsyncSession, session_id: str, link_id: str) -> None:
 
     await db.execute(update(VivaSession).where(VivaSession.id == session_id).values(lti_resource_link_id=link_id))
     await db.commit()
+
+
+# --------------------------------------------------------------------------- withdrawing
+
+
+async def test_withdrawing_hides_the_results_again_and_is_audited(
+    client: AsyncClient, db_session: AsyncSession, graded: VivaSession, teacher_user: User, student_user: User
+) -> None:
+    await client.post(f"{API}/reports/sessions/sess-1/release", headers=_auth(teacher_user))
+    reason = {"reason": "Score needs a second look after the student's appeal"}
+    res = await client.post(f"{API}/reports/sessions/sess-1/withdraw", json=reason, headers=_auth(teacher_user))
+    assert res.status_code == 200, res.text
+    assert res.json()["results_status"] == "awaiting_approval"
+    assert res.json()["grades_released_at"] is None
+    assert res.json()["moodle_grade_sent_at"] is None  # not a Moodle viva
+
+    detail = (await client.get(f"{API}/sessions/sess-1", headers=_auth(student_user))).json()
+    assert detail["results_status"] == "awaiting_approval"
+    assert detail["total_score"] is None and _hidden(detail["turns"][0])
+
+    audits = (await db_session.execute(select(AuditLog).where(AuditLog.entity_id == "sess-1"))).scalars().all()
+    assert sorted(a.action for a in audits) == ["GRADES_RELEASED", "GRADES_WITHDRAWN"]
+    withdrawn = next(a for a in audits if a.action == "GRADES_WITHDRAWN")
+    assert withdrawn.reason == reason["reason"] and withdrawn.user_id == teacher_user.id
+
+    # Withdrawing again changes nothing; releasing again works.
+    again = await client.post(f"{API}/reports/sessions/sess-1/withdraw", json=reason, headers=_auth(teacher_user))
+    assert again.status_code == 200 and again.json()["results_status"] == "awaiting_approval"
+    released = await client.post(f"{API}/reports/sessions/sess-1/release", headers=_auth(teacher_user))
+    assert released.json()["results_status"] == "released"
+    audits = (await db_session.execute(select(AuditLog).where(AuditLog.entity_id == "sess-1"))).scalars().all()
+    assert sorted(a.action for a in audits) == ["GRADES_RELEASED", "GRADES_RELEASED", "GRADES_WITHDRAWN"]
+
+
+async def test_withdrawing_needs_a_reason_and_the_subjects_teacher(
+    client: AsyncClient, db_session: AsyncSession, graded: VivaSession, teacher_user: User, student_user: User
+) -> None:
+    await client.post(f"{API}/reports/sessions/sess-1/release", headers=_auth(teacher_user))
+    url = f"{API}/reports/sessions/sess-1/withdraw"
+    assert (await client.post(url, json={"reason": ""}, headers=_auth(teacher_user))).status_code == 422
+    stranger = User(email="other@vivaiq.edu", hashed_password="x", full_name="Other", role=UserRole.TEACHER)
+    db_session.add(stranger)
+    await db_session.commit()
+    for user in (stranger, student_user):
+        res = await client.post(url, json={"reason": "Not my viva to withdraw"}, headers=_auth(user))
+        assert res.status_code == 403
+    detail = (await client.get(f"{API}/sessions/sess-1", headers=_auth(student_user))).json()
+    assert detail["results_status"] == "released"
+
+
+async def test_withdrawing_a_moodle_viva_reports_the_grade_left_in_moodle(
+    client: AsyncClient, db_session: AsyncSession, teacher_user: User, student_user: User, synced: List[str]
+) -> None:
+    from datetime import datetime, timezone
+
+    from sqlalchemy import update
+
+    db_session.add(Subject(id="subj-os", name="Operating Systems", code="CS301", teacher_id=teacher_user.id))
+    db_session.add(_viva("sess-m", student_user))
+    await db_session.commit()
+    sent = datetime(2026, 12, 20, 10, 0, tzinfo=timezone.utc)
+    await db_session.execute(
+        update(VivaSession)
+        .where(VivaSession.id == "sess-m")
+        .values(lti_resource_link_id="link-1", lti_grade_synced_at=sent, grades_released_at=sent)
+    )
+    await db_session.commit()
+
+    res = await client.post(
+        f"{API}/reports/sessions/sess-m/withdraw", json={"reason": "Released by mistake"}, headers=_auth(teacher_user)
+    )
+    assert res.json()["moodle_grade_sent_at"].startswith("2026-12-20T10:00")
+    assert synced == []  # nothing is sent to Moodle on withdrawal
+
+    # An override while withdrawn stays out of Moodle too.
+    override = {"new_score": 5.0, "reason": "Re-marked after discussion"}
+    await client.post(f"{API}/reports/sessions/sess-m/override", json=override, headers=_auth(teacher_user))
+    assert synced == []

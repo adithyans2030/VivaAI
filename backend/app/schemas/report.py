@@ -16,6 +16,11 @@ class TeacherOverrideRequest(BaseModel):
     reason: str = Field(..., min_length=5, max_length=1000)
 
 
+class WithdrawReleaseRequest(BaseModel):
+    # The student has already seen the results, so the audit log records why they were taken back.
+    reason: str = Field(..., min_length=5, max_length=1000)
+
+
 class TeacherNoteUpdate(BaseModel):
     teacher_notes: str = Field(..., max_length=5000)
 

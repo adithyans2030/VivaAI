@@ -28,6 +28,9 @@ export default function SessionDetail() {
   const [overrideReason, setOverrideReason] = useState("");
   const [isSendingGrade, setIsSendingGrade] = useState(false);
   const [isReleasing, setIsReleasing] = useState(false);
+  const [isWithdrawOpen, setIsWithdrawOpen] = useState(false);
+  const [withdrawReason, setWithdrawReason] = useState("");
+  const [isWithdrawing, setIsWithdrawing] = useState(false);
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -121,6 +124,26 @@ export default function SessionDetail() {
       setIsReleasing(false);
     }
   };
+
+  const withdrawResults = async () => {
+    if (!session || withdrawReason.trim().length < 5) return;
+    setIsWithdrawing(true);
+    setActionError(null);
+    try {
+      const result = await api.withdrawResults(session.id, withdrawReason.trim());
+      setSession({ ...session, results_status: result.results_status, grades_released_at: result.grades_released_at });
+      setIsWithdrawOpen(false);
+      setWithdrawReason("");
+    } catch (err) {
+      setActionError(`Could not withdraw the results: ${errorText(err)}`);
+    } finally {
+      setIsWithdrawing(false);
+    }
+  };
+
+  // Results taken back after Moodle got the score: Moodle still shows it until the teacher removes it there.
+  const moodleStillHasScore =
+    !!session?.lti_resource_link_id && !!session.lti_grade_synced_at && session.results_status === "awaiting_approval";
 
   const exportAs = (format: "csv" | "pdf") =>
     void api.downloadSessionExport(id, format).catch((err) => setActionError(`Export ${format.toUpperCase()} failed: ${errorText(err)}`));
@@ -250,7 +273,59 @@ export default function SessionDetail() {
                 <Button size="sm" onClick={releaseResults} isLoading={isReleasing}>
                   Release results
                 </Button>
+              ) : !isWithdrawOpen ? (
+                <Button size="sm" variant="outline" onClick={() => setIsWithdrawOpen(true)}>
+                  Withdraw
+                </Button>
               ) : null}
+            </section>
+          )}
+
+          {isWithdrawOpen && session.results_status === "released" && (
+            <section className={`${card} p-5 space-y-3`} aria-labelledby="withdraw-title">
+              <div>
+                <h2 id="withdraw-title" className="text-sm font-semibold text-[var(--text-primary)]">
+                  Withdraw these results?
+                </h2>
+                <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                  The student will see &ldquo;Awaiting review&rdquo; again until you release the results again. They may
+                  already have seen the score.
+                  {session.lti_grade_synced_at &&
+                    " The score already sent to Moodle stays in its gradebook; remove it there if the student shouldn't see it."}
+                </p>
+              </div>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-[var(--text-secondary)]">Reason (kept in the audit log)</span>
+                <textarea
+                  value={withdrawReason}
+                  onChange={(e) => setWithdrawReason(e.target.value)}
+                  rows={2}
+                  maxLength={1000}
+                  placeholder="e.g. Re-marking after the student's appeal"
+                  className={fieldClass}
+                />
+              </label>
+              <div className="flex justify-end gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setIsWithdrawOpen(false);
+                    setWithdrawReason("");
+                  }}
+                  disabled={isWithdrawing}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  onClick={withdrawResults}
+                  isLoading={isWithdrawing}
+                  disabled={withdrawReason.trim().length < 5}
+                >
+                  Withdraw results
+                </Button>
+              </div>
             </section>
           )}
 
@@ -261,7 +336,13 @@ export default function SessionDetail() {
                 <div className="space-y-0.5">
                   <div className="text-sm font-semibold text-[var(--text-primary)]">Moodle gradebook</div>
                   <div className="text-xs text-[var(--text-secondary)]">
-                    {session.lti_grade_error ? (
+                    {moodleStillHasScore ? (
+                      <span className="text-amber-600 dark:text-amber-400">
+                        Results withdrawn, but Moodle still shows the score sent{" "}
+                        {formatDateTime(session.lti_grade_synced_at as string)}. Remove it in Moodle&rsquo;s gradebook if the
+                        student shouldn&rsquo;t see it; releasing again sends the current score.
+                      </span>
+                    ) : session.lti_grade_error ? (
                       <span className="text-[var(--error-text)]">Not sent: {session.lti_grade_error}</span>
                     ) : session.lti_grade_synced_at ? (
                       `Score sent ${formatDateTime(session.lti_grade_synced_at)}. Overrides are sent automatically.`

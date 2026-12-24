@@ -135,6 +135,11 @@ export interface ReleaseResult {
   grades_released_at: string | null;
 }
 
+export interface WithdrawResult extends ReleaseResult {
+  /** When Moodle received the score, which stays in its gradebook; null when it never did. */
+  moodle_grade_sent_at: string | null;
+}
+
 export interface SubjectReleaseResult {
   subject_id: string;
   released: number;
@@ -677,6 +682,14 @@ class ApiClient {
   /** Approve a graded viva's results so the student can see them (and Moodle gets the score). */
   async releaseResults(sessionId: string): Promise<ReleaseResult> {
     return this.request<ReleaseResult>(`/reports/sessions/${sessionId}/release`, { method: "POST" });
+  }
+
+  /** Take released results back from the student, with the reason recorded in the audit log. */
+  async withdrawResults(sessionId: string, reason: string): Promise<WithdrawResult> {
+    return this.request<WithdrawResult>(`/reports/sessions/${sessionId}/withdraw`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    });
   }
 
   /** Approve every graded viva in a subject that is waiting for approval. */
